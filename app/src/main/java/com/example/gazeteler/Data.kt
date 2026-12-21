@@ -5,6 +5,7 @@ import android.util.Xml
 import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
+import java.io.File
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -203,21 +204,21 @@ object Rss {
         return 0
     }
 
-    fun fetch(src: Source): List<Headline> {
+    fun fetch(src: Source, limit: Int = 15): List<Headline> {
         val url = src.rssUrl ?: return emptyList()
         val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 8000
-        c.readTimeout = 8000
+        c.connectTimeout = 5000
+        c.readTimeout = 7000
         c.instanceFollowRedirects = true
         c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) Gazeteler/1.0")
         try {
-            return c.inputStream.use { parse(it, src.name) }
+            return c.inputStream.use { parse(it, src.name, limit) }
         } finally {
             c.disconnect()
         }
     }
 
-    private fun parse(ins: InputStream, name: String): List<Headline> {
+    private fun parse(ins: InputStream, name: String, limit: Int): List<Headline> {
         val p = Xml.newPullParser()
         p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
         p.setInput(ins, null)
@@ -252,6 +253,7 @@ object Rss {
                 val l = link
                 if (!t.isNullOrBlank() && !l.isNullOrBlank()) {
                     out += Headline(t, l, parseDate(date), name)
+                    if (out.size >= limit) break
                 }
             }
             ev = p.next()
@@ -268,5 +270,35 @@ fun ago(t: Long): String {
         m < 60 -> "$m dk"
         m < 1440 -> "${m / 60} sa"
         else -> "${m / 1440} g"
+    }
+}
+
+/** Son çekilen başlıkları diske yazar; uygulama açılınca ağı beklemeden gösterilir. */
+class HeadlineCache(ctx: Context) {
+    private val file = File(ctx.filesDir, "headlines_cache.json")
+
+    fun load(): List<Headline> = try {
+        if (!file.exists()) emptyList() else {
+            val arr = JSONArray(file.readText())
+            (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                Headline(o.getString("t"), o.getString("l"), o.optLong("m"), o.getString("s"))
+            }.distinctBy { it.link }
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    fun save(list: List<Headline>) {
+        try {
+            val arr = JSONArray()
+            list.take(600).forEach {
+                arr.put(JSONObject().put("t", it.title).put("l", it.link).put("m", it.time).put("s", it.source))
+            }
+            val tmp = File(file.path + ".tmp")
+            tmp.writeText(arr.toString())
+            tmp.renameTo(file)
+        } catch (_: Exception) {
+        }
     }
 }

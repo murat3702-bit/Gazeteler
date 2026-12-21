@@ -1,25 +1,19 @@
 package com.example.gazeteler
 
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.view.ViewGroup
-import android.webkit.CookieManager
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,14 +41,15 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.SportsSoccer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -63,7 +58,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -72,6 +66,8 @@ import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -83,7 +79,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -97,32 +92,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.Collator
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
-
-private fun openInExternalBrowser(context: Context, url: String) {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-    try {
-        context.startActivity(intent)
-    } catch (_: ActivityNotFoundException) {
-    }
-}
 
 private val SOURCE_ICON_KEYS: Set<String> = setOf(
     "amerikaninsesi", "anadoluajansi", "ankahaber", "birgun", "birikim", "cgtnturk",
@@ -267,6 +253,25 @@ fun App(vm: MainVm = viewModel()) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val collator = remember { Collator.getInstance(Locale("tr", "TR")) }
+    val snackbar = remember { SnackbarHostState() }
+    var showBackup by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<Backup.Parsed?>(null) }
+    fun say(msg: String) {
+        scope.launch { snackbar.showSnackbar(msg) }
+    }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) vm.exportBackup(uri) { say(it) }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) vm.readBackup(uri) { parsed, err ->
+            if (parsed != null) pendingImport = parsed else say(err ?: "Dosya okunamadı")
+        }
+    }
 
     val p = page
     if (p != null) {
@@ -310,10 +315,34 @@ fun App(vm: MainVm = viewModel()) {
                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                     )
                 }
+                Spacer(Modifier.weight(1f))
+                HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
+                NavigationDrawerItem(
+                    label = { Text("Yedekleme") },
+                    icon = { Icon(Icons.Outlined.Backup, null) },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawer.close() }
+                        showBackup = true
+                    },
+                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                )
+                NavigationDrawerItem(
+                    label = { Text("Hakkında") },
+                    icon = { Icon(Icons.Outlined.Info, null) },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawer.close() }
+                        showAbout = true
+                    },
+                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                )
+                Spacer(Modifier.height(12.dp))
             }
         }
     ) {
         Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 TopAppBar(
                     title = { Text(filter.label) },
@@ -358,7 +387,7 @@ fun App(vm: MainVm = viewModel()) {
                                     )
                                 }
                             }
-                            items(news) { h ->
+                            items(news, key = { it.link }) { h ->
                                 HeadlineRow(h) { page = Page(h.source, h.link) }
                             }
                         }
@@ -374,7 +403,7 @@ fun App(vm: MainVm = viewModel()) {
                                 )
                             }
                         }
-                        items(srcs) { s ->
+                        items(srcs, key = { it.id }) { s ->
                             SourceRow(
                                 s = s,
                                 fav = s.id in vm.favs,
@@ -399,6 +428,105 @@ fun App(vm: MainVm = viewModel()) {
             }
         )
     }
+
+    if (showBackup) {
+        BackupDialog(
+            onDismiss = { showBackup = false },
+            onExport = {
+                showBackup = false
+                val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                exportLauncher.launch("gazeteler-yedek-$stamp.json")
+            },
+            onImport = {
+                showBackup = false
+                importLauncher.launch(arrayOf("*/*"))
+            }
+        )
+    }
+
+    pendingImport?.let { bk ->
+        ImportDialog(
+            bk = bk,
+            onDismiss = { pendingImport = null },
+            onMerge = {
+                say(vm.applyBackup(bk, false))
+                pendingImport = null
+            },
+            onOverwrite = {
+                say(vm.applyBackup(bk, true))
+                pendingImport = null
+            }
+        )
+    }
+
+    if (showAbout) {
+        AlertDialog(
+            onDismissRequest = { showAbout = false },
+            title = { Text("Hakkında") },
+            text = { Text("Yapım Murat BOSTANCI ® 2026 Ver. ${BuildConfig.VERSION_NAME}") },
+            confirmButton = { TextButton(onClick = { showAbout = false }) { Text("Tamam") } }
+        )
+    }
+}
+
+@Composable
+fun BackupDialog(onDismiss: () -> Unit, onExport: () -> Unit, onImport: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Yedekleme") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Favoriler ve eklediğin kaynaklar tek bir .json dosyasına kaydedilir.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(onClick = onExport, modifier = Modifier.fillMaxWidth()) {
+                    Text("Yedek Al (Dışa Aktar)")
+                }
+                OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) {
+                    Text("Yedeği Geri Yükle (İçe Aktar)")
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Kapat") } }
+    )
+}
+
+@Composable
+fun ImportDialog(
+    bk: Backup.Parsed,
+    onDismiss: () -> Unit,
+    onMerge: () -> Unit,
+    onOverwrite: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Yedeği geri yükle") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Dosyada ${bk.custom.size} özel kaynak ve ${bk.favs.size} favori var.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    "Birleştir: mevcut verilerin korunur, aynı ID veya adresli kaynaklar tekrar eklenmez.\n" +
+                        "Üzerine yaz: mevcut favoriler ve özel kaynaklar silinir, yedektekiler yüklenir.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(onClick = onMerge, modifier = Modifier.fillMaxWidth()) {
+                    Text("Birleştir")
+                }
+                OutlinedButton(onClick = onOverwrite, modifier = Modifier.fillMaxWidth()) {
+                    Text("Üzerine yaz")
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("İptal") } }
+    )
 }
 
 @Composable
@@ -539,23 +667,6 @@ fun AddDialog(onDismiss: () -> Unit, onAdd: (String, String, String, Cat) -> Uni
 fun Reader(page: Page, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val holder = remember { arrayOfNulls<WebView>(1) }
-    var loadError by remember { mutableStateOf(false) }
-    var isLoading by remember { mutableStateOf(true) }
-    var progress by remember { mutableIntStateOf(0) }
-    var retryKey by remember { mutableIntStateOf(0) }
-    val readerBgColor = MaterialTheme.colorScheme.background
-
-    LaunchedEffect(page.url, retryKey, isLoading, loadError) {
-        if (isLoading && !loadError) {
-            delay(12_000L)
-            if (isLoading && !loadError) {
-                holder[0]?.stopLoading()
-                isLoading = false
-                loadError = true
-            }
-        }
-    }
-
     DisposableEffect(Unit) {
         onDispose {
             holder[0]?.let { w ->
@@ -566,18 +677,10 @@ fun Reader(page: Page, onBack: () -> Unit) {
             holder[0] = null
         }
     }
-
     BackHandler {
         val w = holder[0]
-        if (w != null && w.canGoBack()) {
-            loadError = false
-            isLoading = true
-            w.goBack()
-        } else {
-            onBack()
-        }
+        if (w != null && w.canGoBack()) w.goBack() else onBack()
     }
-
     Scaffold(
         topBar = {
             TopAppBar(
@@ -588,152 +691,23 @@ fun Reader(page: Page, onBack: () -> Unit) {
                 actions = {
                     IconButton(onClick = {
                         val url = holder[0]?.url ?: page.url
-                        openInExternalBrowser(ctx, url)
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                     }) { Icon(Icons.Outlined.OpenInBrowser, "Tarayıcıda aç") }
                 }
             )
         }
     ) { pad ->
-        Box(
-            modifier = Modifier
-                .padding(pad)
-                .fillMaxSize()
-                .background(readerBgColor)
-        ) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { c ->
-                    WebView(c).apply {
-                        val webView = this
-                        setBackgroundColor(readerBgColor.toArgb())
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                        settings.cacheMode = WebSettings.LOAD_DEFAULT
-                        CookieManager.getInstance().apply {
-                            setAcceptCookie(true)
-                            setAcceptThirdPartyCookies(webView, true)
-                        }
-                        webChromeClient = object : WebChromeClient() {
-                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                progress = newProgress
-                                isLoading = newProgress < 100
-                            }
-                        }
-                        val adBlock = AdBlockWebViewClient()
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldInterceptRequest(
-                                view: WebView,
-                                request: WebResourceRequest
-                            ): WebResourceResponse? = adBlock.shouldInterceptRequest(view, request)
-
-                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                super.onPageStarted(view, url, favicon)
-                                loadError = false
-                                isLoading = true
-                            }
-
-                            override fun onPageFinished(view: WebView, url: String?) {
-                                adBlock.onPageFinished(view, url)
-                                isLoading = false
-                            }
-
-                            override fun onReceivedError(
-                                view: WebView?,
-                                request: WebResourceRequest?,
-                                error: WebResourceError?
-                            ) {
-                                super.onReceivedError(view, request, error)
-                                if (request?.isForMainFrame == true) {
-                                    isLoading = false
-                                    loadError = true
-                                }
-                            }
-
-                            override fun onReceivedHttpError(
-                                view: WebView?,
-                                request: WebResourceRequest?,
-                                errorResponse: WebResourceResponse?
-                            ) {
-                                super.onReceivedHttpError(view, request, errorResponse)
-                                if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) {
-                                    isLoading = false
-                                    loadError = true
-                                }
-                            }
-                        }
-                        holder[0] = this
-                        loadUrl(page.url)
-                    }
-                }
-            )
-
-            if (isLoading && !loadError) {
-                LinearProgressIndicator(
-                    progress = { (progress / 100f).coerceIn(0.05f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(readerBgColor.copy(alpha = 0.72f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator()
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = "Sayfa yükleniyor…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+        AndroidView(
+            modifier = Modifier.padding(pad).fillMaxSize(),
+            factory = { c ->
+                WebView(c).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    webViewClient = AdBlockWebViewClient()
+                    holder[0] = this
+                    loadUrl(page.url)
                 }
             }
-
-            if (loadError) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(readerBgColor)
-                        .padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "Sayfa uygulama içinde yüklenemedi.",
-                        style = MaterialTheme.typography.titleMedium,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = page.url,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(20.dp))
-                    Button(onClick = {
-                        openInExternalBrowser(ctx, page.url)
-                    }) {
-                        Text("Tarayıcıda Aç")
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = {
-                        loadError = false
-                        isLoading = true
-                        progress = 0
-                        retryKey += 1
-                        holder[0]?.loadUrl(page.url)
-                    }) {
-                        Text("Tekrar Dene")
-                    }
-                }
-            }
-        }
+        )
     }
 }
