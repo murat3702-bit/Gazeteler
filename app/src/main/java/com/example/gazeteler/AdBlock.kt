@@ -6,6 +6,11 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.io.ByteArrayInputStream
 
+/**
+ * Reader içindeki WebView için reklam/izleme engelleyici.
+ * 1) Bilinen reklam ve izleme alan adlarına giden istekleri boş yanıtla keser.
+ * 2) Sayfa yüklenince reklam kapsayıcılarını, yapışkan alt bantları ve tam ekran perdeleri gizler.
+ */
 open class AdBlockWebViewClient : WebViewClient() {
 
     private val blockedHosts = listOf(
@@ -32,8 +37,6 @@ open class AdBlockWebViewClient : WebViewClient() {
     override fun onPageFinished(view: WebView, url: String?) {
         super.onPageFinished(view, url)
         view.evaluateJavascript(HIDE_JS, null)
-        view.postDelayed({ view.scrollTo(0, 0) }, 250)
-        view.postDelayed({ view.scrollTo(0, 0) }, 600)
     }
 
     companion object {
@@ -41,6 +44,7 @@ open class AdBlockWebViewClient : WebViewClient() {
 (function () {
   try {
     if (window.__gzObs) { try { window.__gzObs.disconnect(); } catch (e) {} }
+    try { if (history && 'scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e) {}
     var SELECTORS = [
       "ins.adsbygoogle",
       "[id*='google_ads' i]",
@@ -128,10 +132,6 @@ open class AdBlockWebViewClient : WebViewClient() {
     }
 
     sweep();
-    if (!window.__gzScrolled) {
-      window.__gzScrolled = true;
-      window.scrollTo(0, 0);
-    }
     var timer = null;
     var obs = new MutationObserver(function () {
       if (timer) return;

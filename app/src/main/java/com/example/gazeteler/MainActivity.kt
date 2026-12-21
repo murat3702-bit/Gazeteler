@@ -88,6 +88,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -236,10 +237,10 @@ private fun applyReaderDarkCss(webView: WebView, enabled: Boolean) {
           if (!el) {
             el = document.createElement('style');
             el.id = id;
-            document.head.appendChild(el);
+            (document.head || document.documentElement).appendChild(el);
           }
           el.textContent = `
-            html { filter: invert(0.92) hue-rotate(180deg) !important; background: #000 !important; }
+            html { filter: invert(0.92) hue-rotate(180deg) !important; background: #000 !important; color-scheme: dark !important; }
             img, video, picture, canvas, svg, [style*="background-image"] {
               filter: invert(1) hue-rotate(180deg) !important;
             }
@@ -783,6 +784,8 @@ fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val holder = remember { arrayOfNulls<WebView>(1) }
     var forceDarkSite by remember(page.url, isDarkTheme) { mutableStateOf(isDarkTheme) }
+    val currentForceDark by rememberUpdatedState(forceDarkSite)
+    var lastUrl by remember(page.url) { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -831,17 +834,30 @@ fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     setBackgroundColor(if (isDarkTheme) Color.Black.toArgb() else Color.White.toArgb())
-                    webViewClient = AdBlockWebViewClient()
+                    webViewClient = object : AdBlockWebViewClient() {
+                        override fun onPageFinished(view: WebView, url: String?) {
+                            super.onPageFinished(view, url)
+                            if (url != null && url != lastUrl) {
+                                lastUrl = url
+                                view.post { view.scrollTo(0, 0) }
+                            }
+                            applyReaderDarkCss(view, currentForceDark)
+                        }
+                    }
                     webChromeClient = object : WebChromeClient() {
                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
                             if (newProgress == 100 && view != null) {
-                                applyReaderDarkCss(view, forceDarkSite)
+                                applyReaderDarkCss(view, currentForceDark)
                             }
                         }
                     }
                     holder[0] = this
                     loadUrl(page.url)
                 }
+            },
+            update = { w ->
+                w.setBackgroundColor(if (isDarkTheme) Color.Black.toArgb() else Color.White.toArgb())
+                applyReaderDarkCss(w, forceDarkSite)
             }
         )
     }
