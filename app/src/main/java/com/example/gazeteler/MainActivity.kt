@@ -2,6 +2,7 @@ package com.example.gazeteler
 
 import android.content.Intent
 import android.net.Uri
+import android.view.ViewGroup
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
@@ -66,6 +67,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -379,6 +381,16 @@ fun AddDialog(onDismiss: () -> Unit, onAdd: (String, String, String, Cat) -> Uni
 fun Reader(page: Page, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val holder = remember { arrayOfNulls<WebView>(1) }
+    DisposableEffect(Unit) {
+        onDispose {
+            holder[0]?.let { w ->
+                w.stopLoading()
+                (w.parent as? ViewGroup)?.removeView(w)
+                w.destroy()
+            }
+            holder[0] = null
+        }
+    }
     BackHandler {
         val w = holder[0]
         if (w != null && w.canGoBack()) w.goBack() else onBack()
@@ -405,7 +417,7 @@ fun Reader(page: Page, onBack: () -> Unit) {
                 WebView(c).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    webViewClient = WebViewClient()
+                    webViewClient = AdBlockWebViewClient()
                     holder[0] = this
                     loadUrl(page.url)
                 }
