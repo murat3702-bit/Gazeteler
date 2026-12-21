@@ -6,11 +6,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.io.ByteArrayInputStream
 
-/**
- * Reader içindeki WebView için reklam/izleme engelleyici.
- * 1) Bilinen reklam ve izleme alan adlarına giden istekleri boş yanıtla keser.
- * 2) Sayfa yüklenince reklam kapsayıcılarını, yapışkan alt bantları ve tam ekran perdeleri gizler.
- */
 open class AdBlockWebViewClient : WebViewClient() {
 
     private val blockedHosts = listOf(
@@ -28,7 +23,6 @@ open class AdBlockWebViewClient : WebViewClient() {
     }
 
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-        // Sayfanın kendisini asla kesme, sadece alt kaynakları (script, iframe, görsel, XHR)
         if (!request.isForMainFrame && isBlocked(request.url.host)) {
             return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
         }
@@ -37,12 +31,11 @@ open class AdBlockWebViewClient : WebViewClient() {
 
     override fun onPageFinished(view: WebView, url: String?) {
         super.onPageFinished(view, url)
+        view.scrollTo(0, 0)
         view.evaluateJavascript(HIDE_JS, null)
     }
 
     companion object {
-        // overflow/kaydırma kilidini açar; haber gövdesini (article, main, h1) içeren
-        // ya da ekrandan çok büyük içerik kapsayıcılarını gizlemez.
         private val HIDE_JS = """
 (function () {
   try {
@@ -72,7 +65,7 @@ open class AdBlockWebViewClient : WebViewClient() {
       st.id = STYLE_ID;
       st.textContent =
         SELS + "{display:none !important;visibility:hidden !important;pointer-events:none !important;}" +
-        "html,body{overflow:auto !important;position:static !important;}";
+        "html,body{overflow-anchor:none !important;}";
       (document.head || document.documentElement).appendChild(st);
     }
     var AD_SRC = /(^|[\/._-])ads?([\/._?=&-]|$)|doubleclick|googlesyndication|adservice|adsystem|mediamarkt/i;
@@ -115,9 +108,10 @@ open class AdBlockWebViewClient : WebViewClient() {
     function unlockScroll() {
       [document.documentElement, document.body].forEach(function (node) {
         if (!node) return;
-        node.style.setProperty('overflow', 'auto', 'important');
-        node.style.setProperty('overflow-y', 'auto', 'important');
-        node.style.setProperty('position', 'static', 'important');
+        var cs = window.getComputedStyle(node);
+        if (cs.overflowY === 'hidden') {
+          node.style.setProperty('overflow-y', 'auto', 'important');
+        }
       });
     }
     function sweep() {
@@ -140,10 +134,8 @@ open class AdBlockWebViewClient : WebViewClient() {
     });
     obs.observe(document.documentElement, { childList: true, subtree: true });
     window.__gzObs = obs;
-    window.addEventListener('scroll', sweep, { passive: true });
     setTimeout(function () {
       try { obs.disconnect(); } catch (e) {}
-      window.removeEventListener('scroll', sweep);
     }, 30000);
   } catch (e) {}
 })();
