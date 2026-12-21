@@ -31,8 +31,9 @@ open class AdBlockWebViewClient : WebViewClient() {
 
     override fun onPageFinished(view: WebView, url: String?) {
         super.onPageFinished(view, url)
-        view.scrollTo(0, 0)
         view.evaluateJavascript(HIDE_JS, null)
+        view.postDelayed({ view.scrollTo(0, 0) }, 250)
+        view.postDelayed({ view.scrollTo(0, 0) }, 600)
     }
 
     companion object {
@@ -127,6 +128,10 @@ open class AdBlockWebViewClient : WebViewClient() {
     }
 
     sweep();
+    if (!window.__gzScrolled) {
+      window.__gzScrolled = true;
+      window.scrollTo(0, 0);
+    }
     var timer = null;
     var obs = new MutationObserver(function () {
       if (timer) return;
