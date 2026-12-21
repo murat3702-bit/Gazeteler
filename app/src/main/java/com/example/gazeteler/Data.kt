@@ -46,7 +46,7 @@ Bloomberg HT|https://www.bloomberght.com|https://www.bloomberght.com/rss|H
 Chip|https://www.chip.com.tr|https://www.chip.com.tr/rss|T
 CNN Türk|https://www.cnnturk.com|https://www.cnnturk.com/feed/rss/all/news|H
 Cumhuriyet|https://www.cumhuriyet.com.tr|https://www.cumhuriyet.com.tr/rss/son_dakika.xml|H
-Diken|https://www.diken.com.tr|https://www.diken.com.tr/feed|T
+Diken|https://www.diken.com.tr|https://www.diken.com.tr/feed|H
 DonanımHaber|https://www.donanimhaber.com|https://www.donanimhaber.com/rss/anasayfa|T
 Döviz.com|https://www.doviz.com|https://haber.doviz.com/rss|H
 Dünya|https://www.dunya.com|https://www.dunya.com/rss|H
