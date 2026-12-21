@@ -7,7 +7,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.ViewGroup
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -43,9 +42,11 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.OpenInBrowser
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.SportsSoccer
 import androidx.compose.material3.AlertDialog
@@ -65,6 +66,7 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -92,6 +94,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -212,11 +215,70 @@ private suspend fun loadEmbeddedIconBitmap(context: Context, iconKey: String): I
         }.getOrNull()
     }
 
+private val OledDarkScheme = darkColorScheme(
+    primary = Color(0xFF80CBC4),
+    background = Color(0xFF000000),
+    surface = Color(0xFF000000),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF090B0C),
+    surfaceContainer = Color(0xFF101315),
+    surfaceContainerHigh = Color(0xFF161A1D),
+    surfaceContainerHighest = Color(0xFF1D2226)
+)
+
+private fun applyReaderDarkCss(webView: WebView, enabled: Boolean) {
+    val js = if (enabled) {
+        """
+        (function() {
+          const id = 'gazeteler-oled-css';
+          let el = document.getElementById(id);
+          if (!el) {
+            el = document.createElement('style');
+            el.id = id;
+            document.head.appendChild(el);
+          }
+          el.textContent = `
+            html { filter: invert(0.92) hue-rotate(180deg) !important; background: #000 !important; }
+            img, video, picture, canvas, svg, [style*="background-image"] {
+              filter: invert(1) hue-rotate(180deg) !important;
+            }
+          `;
+        })();
+        """.trimIndent()
+    } else {
+        """
+        (function() {
+          const el = document.getElementById('gazeteler-oled-css');
+          if (el) el.remove();
+        })();
+        """.trimIndent()
+    }
+    webView.evaluateJavascript(js, null)
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { AppTheme { App() } }
+        val store = Store(applicationContext)
+        setContent {
+            var themeMode by remember { mutableStateOf(store.themeMode()) }
+            val isDark = when (themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.OLED -> true
+            }
+            AppTheme(isDark = isDark) {
+                App(
+                    themeMode = themeMode,
+                    isDarkTheme = isDark,
+                    onThemeModeChange = { mode ->
+                        themeMode = mode
+                        store.saveThemeMode(mode)
+                    }
+                )
+            }
+        }
     }
 }
 
@@ -231,24 +293,24 @@ enum class Filter(val label: String, val icon: ImageVector) {
 }
 
 @Composable
-fun AppTheme(content: @Composable () -> Unit) {
-    val scheme = if (isSystemInDarkTheme())
-        darkColorScheme(
-            primary = Color(0xFF80CBC4),
-            background = Color(0xFF14181A),
-            surface = Color(0xFF14181A)
-        )
-    else lightColorScheme(primary = Color(0xFF00796B))
+fun AppTheme(isDark: Boolean, content: @Composable () -> Unit) {
+    val scheme = if (isDark) OledDarkScheme else lightColorScheme(primary = Color(0xFF00796B))
     MaterialTheme(colorScheme = scheme, content = content)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun App(vm: MainVm = viewModel()) {
+fun App(
+    themeMode: ThemeMode,
+    isDarkTheme: Boolean,
+    onThemeModeChange: (ThemeMode) -> Unit,
+    vm: MainVm = viewModel()
+) {
     var filter by remember { mutableStateOf(Filter.ALL) }
     var tab by remember { mutableIntStateOf(0) }
     var page by remember { mutableStateOf<Page?>(null) }
     var showAdd by remember { mutableStateOf(false) }
+    var showTheme by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -275,7 +337,7 @@ fun App(vm: MainVm = viewModel()) {
 
     val p = page
     if (p != null) {
-        Reader(p) { page = null }
+        Reader(page = p, isDarkTheme = isDarkTheme) { page = null }
         return
     }
 
@@ -317,6 +379,16 @@ fun App(vm: MainVm = viewModel()) {
                 }
                 Spacer(Modifier.weight(1f))
                 HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
+                NavigationDrawerItem(
+                    label = { Text("Tema: ${themeMode.label}") },
+                    icon = { Icon(Icons.Outlined.Palette, null) },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawer.close() }
+                        showTheme = true
+                    },
+                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                )
                 NavigationDrawerItem(
                     label = { Text("Yedekleme") },
                     icon = { Icon(Icons.Outlined.Backup, null) },
@@ -419,6 +491,17 @@ fun App(vm: MainVm = viewModel()) {
         }
     }
 
+    if (showTheme) {
+        ThemeDialog(
+            current = themeMode,
+            onDismiss = { showTheme = false },
+            onSelect = { mode ->
+                onThemeModeChange(mode)
+                showTheme = false
+            }
+        )
+    }
+
     if (showAdd) {
         AddDialog(
             onDismiss = { showAdd = false },
@@ -467,6 +550,37 @@ fun App(vm: MainVm = viewModel()) {
             confirmButton = { TextButton(onClick = { showAbout = false }) { Text("Tamam") } }
         )
     }
+}
+
+@Composable
+fun ThemeDialog(
+    current: ThemeMode,
+    onDismiss: () -> Unit,
+    onSelect: (ThemeMode) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Tema seç") },
+        text = {
+            Column {
+                ThemeMode.entries.forEach { mode ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(mode) }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = mode == current, onClick = { onSelect(mode) })
+                        Spacer(Modifier.width(12.dp))
+                        Text(mode.label, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Kapat") } }
+    )
 }
 
 @Composable
@@ -664,9 +778,11 @@ fun AddDialog(onDismiss: () -> Unit, onAdd: (String, String, String, Cat) -> Uni
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Reader(page: Page, onBack: () -> Unit) {
+fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val holder = remember { arrayOfNulls<WebView>(1) }
+    var forceDarkSite by remember(page.url, isDarkTheme) { mutableStateOf(isDarkTheme) }
+
     DisposableEffect(Unit) {
         onDispose {
             holder[0]?.let { w ->
@@ -690,6 +806,16 @@ fun Reader(page: Page, onBack: () -> Unit) {
                 },
                 actions = {
                     IconButton(onClick = {
+                        forceDarkSite = !forceDarkSite
+                        holder[0]?.let { applyReaderDarkCss(it, forceDarkSite) }
+                    }) {
+                        Icon(
+                            Icons.Outlined.Contrast,
+                            contentDescription = "Karanlık sayfa",
+                            tint = if (forceDarkSite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    IconButton(onClick = {
                         val url = holder[0]?.url ?: page.url
                         ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                     }) { Icon(Icons.Outlined.OpenInBrowser, "Tarayıcıda aç") }
@@ -703,7 +829,13 @@ fun Reader(page: Page, onBack: () -> Unit) {
                 WebView(c).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    webViewClient = AdBlockWebViewClient()
+                    setBackgroundColor(if (isDarkTheme) Color.Black.toArgb() else Color.White.toArgb())
+                    webViewClient = object : AdBlockWebViewClient() {
+                        override fun onPageFinished(view: WebView, url: String?) {
+                            super.onPageFinished(view, url)
+                            applyReaderDarkCss(view, forceDarkSite)
+                        }
+                    }
                     holder[0] = this
                     loadUrl(page.url)
                 }
