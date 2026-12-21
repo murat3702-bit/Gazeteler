@@ -9,7 +9,7 @@ import java.io.ByteArrayInputStream
 /**
  * Reader içindeki WebView için reklam/izleme engelleyici.
  * 1) Bilinen reklam ve izleme alan adlarına giden istekleri boş yanıtla keser.
- * 2) Sayfa yüklenince reklam kapsayıcılarını ve yapışkan alt bantları gizler.
+ * 2) Sayfa yüklenince reklam kapsayıcılarını, yapışkan alt bantları ve tam ekran perdeleri gizler.
  */
 open class AdBlockWebViewClient : WebViewClient() {
 
@@ -41,8 +41,8 @@ open class AdBlockWebViewClient : WebViewClient() {
     }
 
     companion object {
-        // overflow/kaydırma özelliklerine dokunulmaz. Haber gövdesini (article, main, h1) içeren
-        // ya da ekrandan çok büyük kapsayıcılar gizlenmez.
+        // overflow/kaydırma kilidini açar; haber gövdesini (article, main, h1) içeren
+        // ya da ekrandan çok büyük içerik kapsayıcılarını gizlemez.
         private val HIDE_JS = """
 (function () {
   try {
@@ -58,14 +58,21 @@ open class AdBlockWebViewClient : WebViewClient() {
       "[class*='floating-ad' i]",
       "[class*='sponsor' i]",
       "[class*='reklam' i]",
-      "[id*='reklam' i]"
+      "[id*='reklam' i]",
+      "[class*='backdrop' i]",
+      "[class*='modal-backdrop' i]",
+      "[class*='paywall' i]",
+      "[id*='cookie-overlay' i]",
+      "[class*='cmp-backdrop' i]"
     ];
     var SELS = SELECTORS.join(',');
     var STYLE_ID = '__gz_adblock_css';
     if (!document.getElementById(STYLE_ID)) {
       var st = document.createElement('style');
       st.id = STYLE_ID;
-      st.textContent = SELS + "{display:none !important;visibility:hidden !important;}";
+      st.textContent =
+        SELS + "{display:none !important;visibility:hidden !important;pointer-events:none !important;}" +
+        "html,body{overflow:auto !important;position:static !important;}";
       (document.head || document.documentElement).appendChild(st);
     }
     var AD_SRC = /(^|[\/._-])ads?([\/._?=&-]|$)|doubleclick|googlesyndication|adservice|adsystem|mediamarkt/i;
@@ -79,17 +86,39 @@ open class AdBlockWebViewClient : WebViewClient() {
       return nearBottom && compactHeight;
     }
 
+    function isFullscreenOverlay(el) {
+      var cs = window.getComputedStyle(el);
+      if (cs.position !== 'fixed' && cs.position !== 'sticky') return false;
+      var z = parseInt(cs.zIndex, 10);
+      var rect = el.getBoundingClientRect();
+      var coversViewport = rect.width >= window.innerWidth * 0.85 && rect.height >= window.innerHeight * 0.75;
+      var looksLikeBackdrop =
+        cs.backgroundColor.indexOf('rgba') === 0 ||
+        cs.pointerEvents === 'none' ||
+        (!isNaN(z) && z >= 999);
+      return coversViewport && looksLikeBackdrop;
+    }
+
     function safeToHide(el) {
       if (!el || el === document.body || el === document.documentElement) return false;
       if (el.getAttribute('data-gz') === '1') return false;
       if (el.querySelector('article,main,h1')) return false;
-      if (el.offsetHeight > window.innerHeight * 1.5) return false;
+      if (el.offsetHeight > window.innerHeight * 1.5 && !isFullscreenOverlay(el)) return false;
       return true;
     }
     function hide(el) {
       if (!safeToHide(el)) return;
       el.style.setProperty('display', 'none', 'important');
+      el.style.setProperty('pointer-events', 'none', 'important');
       el.setAttribute('data-gz', '1');
+    }
+    function unlockScroll() {
+      [document.documentElement, document.body].forEach(function (node) {
+        if (!node) return;
+        node.style.setProperty('overflow', 'auto', 'important');
+        node.style.setProperty('overflow-y', 'auto', 'important');
+        node.style.setProperty('position', 'static', 'important');
+      });
     }
     function sweep() {
       document.querySelectorAll(SELS).forEach(hide);
@@ -98,8 +127,9 @@ open class AdBlockWebViewClient : WebViewClient() {
         if (src && AD_SRC.test(src)) hide(f);
       });
       document.querySelectorAll('div,section,aside,footer').forEach(function (el) {
-        if (isBottomFixedBanner(el)) hide(el);
+        if (isBottomFixedBanner(el) || isFullscreenOverlay(el)) hide(el);
       });
+      unlockScroll();
     }
 
     sweep();
