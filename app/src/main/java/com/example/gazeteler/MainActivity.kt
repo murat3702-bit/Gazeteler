@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.SportsSoccer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -56,6 +58,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -86,6 +89,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -390,6 +394,9 @@ fun Reader(page: Page, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val holder = remember { arrayOfNulls<WebView>(1) }
     var loadError by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(true) }
+    var progress by remember { mutableIntStateOf(0) }
+    val readerBgColor = MaterialTheme.colorScheme.background
 
     DisposableEffect(Unit) {
         onDispose {
@@ -406,6 +413,7 @@ fun Reader(page: Page, onBack: () -> Unit) {
         val w = holder[0]
         if (w != null && w.canGoBack()) {
             loadError = false
+            isLoading = true
             w.goBack()
         } else {
             onBack()
@@ -428,12 +436,18 @@ fun Reader(page: Page, onBack: () -> Unit) {
             )
         }
     ) { pad ->
-        Box(modifier = Modifier.padding(pad).fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .padding(pad)
+                .fillMaxSize()
+                .background(readerBgColor)
+        ) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { c ->
                     WebView(c).apply {
                         val webView = this
+                        setBackgroundColor(readerBgColor.toArgb())
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
@@ -442,6 +456,12 @@ fun Reader(page: Page, onBack: () -> Unit) {
                             setAcceptCookie(true)
                             setAcceptThirdPartyCookies(webView, true)
                         }
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                progress = newProgress
+                                isLoading = newProgress < 100
+                            }
+                        }
                         val adBlock = AdBlockWebViewClient()
                         webViewClient = object : WebViewClient() {
                             override fun shouldInterceptRequest(
@@ -449,8 +469,15 @@ fun Reader(page: Page, onBack: () -> Unit) {
                                 request: WebResourceRequest
                             ): WebResourceResponse? = adBlock.shouldInterceptRequest(view, request)
 
+                            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                                super.onPageStarted(view, url, favicon)
+                                loadError = false
+                                isLoading = true
+                            }
+
                             override fun onPageFinished(view: WebView, url: String?) {
                                 adBlock.onPageFinished(view, url)
+                                isLoading = false
                             }
 
                             override fun onReceivedError(
@@ -460,6 +487,7 @@ fun Reader(page: Page, onBack: () -> Unit) {
                             ) {
                                 super.onReceivedError(view, request, error)
                                 if (request?.isForMainFrame == true) {
+                                    isLoading = false
                                     loadError = true
                                 }
                             }
@@ -470,11 +498,36 @@ fun Reader(page: Page, onBack: () -> Unit) {
                 }
             )
 
+            if (isLoading && !loadError) {
+                LinearProgressIndicator(
+                    progress = { (progress / 100f).coerceIn(0.05f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(readerBgColor.copy(alpha = 0.72f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator()
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "Sayfa yükleniyor…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
             if (loadError) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
+                        .background(readerBgColor)
                         .padding(24.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -502,6 +555,8 @@ fun Reader(page: Page, onBack: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = {
                         loadError = false
+                        isLoading = true
+                        progress = 0
                         holder[0]?.loadUrl(page.url)
                     }) {
                         Text("Tekrar Dene")
