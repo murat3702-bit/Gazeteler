@@ -182,4 +182,138 @@ class Store(ctx: Context) {
         }
     }
 
-    fun save
+    fun saveCustom(list: List<Source>) {
+        val arr = JSONArray()
+        list.forEach {
+            arr.put(
+                JSONObject()
+                    .put("id", it.id)
+                    .put("name", it.name)
+                    .put("web", it.webUrl)
+                    .put("rss", it.rssUrl ?: "")
+                    .put("cat", it.cat.name)
+            )
+        }
+        sp.edit().putString("custom", arr.toString()).apply()
+    }
+}
+
+object Rss {
+    private val formats = listOf(
+        "EEE, dd MMM yyyy HH:mm:ss Z",
+        "EEE, dd MMM yyyy HH:mm:ss zzz",
+        "dd MMM yyyy HH:mm:ss Z",
+        "yyyy-MM-dd'T'HH:mm:ssXXX",
+        "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+        "yyyy-MM-dd HH:mm:ss"
+    )
+
+    private fun parseDate(s: String?): Long {
+        if (s.isNullOrBlank()) return 0
+        for (f in formats) {
+            try {
+                return SimpleDateFormat(f, Locale.ENGLISH).parse(s.trim())!!.time
+            } catch (_: Exception) {
+            }
+        }
+        return 0
+    }
+
+    fun fetch(src: Source, limit: Int = 15): List<Headline> {
+        val url = src.rssUrl ?: return emptyList()
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 5000
+        c.readTimeout = 7000
+        c.instanceFollowRedirects = true
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) Gazeteler/1.0")
+        try {
+            return c.inputStream.use { parse(it, src.name, limit) }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun parse(ins: InputStream, name: String, limit: Int): List<Headline> {
+        val p = Xml.newPullParser()
+        p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+        p.setInput(ins, null)
+        val out = ArrayList<Headline>()
+        var title: String? = null
+        var link: String? = null
+        var date: String? = null
+        var inItem = false
+        var ev = p.eventType
+        while (ev != XmlPullParser.END_DOCUMENT) {
+            if (ev == XmlPullParser.START_TAG) {
+                when (p.name) {
+                    "item", "entry" -> {
+                        inItem = true; title = null; link = null; date = null
+                    }
+                    "title" -> if (inItem) title = p.nextText().trim()
+                    "link" -> if (inItem) {
+                        val href = p.getAttributeValue(null, "href")
+                        if (href != null) {
+                            val rel = p.getAttributeValue(null, "rel")
+                            if (rel == null || rel == "alternate") link = href
+                        } else {
+                            link = p.nextText().trim()
+                        }
+                    }
+                    "pubDate", "published", "updated", "dc:date" ->
+                        if (inItem) date = p.nextText()
+                }
+            } else if (ev == XmlPullParser.END_TAG && (p.name == "item" || p.name == "entry")) {
+                inItem = false
+                val t = title
+                val l = link
+                if (!t.isNullOrBlank() && !l.isNullOrBlank()) {
+                    out += Headline(t, l, parseDate(date), name)
+                    if (out.size >= limit) break
+                }
+            }
+            ev = p.next()
+        }
+        return out
+    }
+}
+
+fun ago(t: Long): String {
+    if (t <= 0) return ""
+    val m = (System.currentTimeMillis() - t) / 60000
+    return when {
+        m < 1 -> "şimdi"
+        m < 60 -> "$m dk"
+        m < 1440 -> "${m / 60} sa"
+        else -> "${m / 1440} g"
+    }
+}
+
+/** Son çekilen başlıkları diske yazar; uygulama açılınca ağı beklemeden gösterilir. */
+class HeadlineCache(ctx: Context) {
+    private val file = File(ctx.filesDir, "headlines_cache.json")
+
+    fun load(): List<Headline> = try {
+        if (!file.exists()) emptyList() else {
+            val arr = JSONArray(file.readText())
+            (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                Headline(o.getString("t"), o.getString("l"), o.optLong("m"), o.getString("s"))
+            }.distinctBy { it.link }
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    fun save(list: List<Headline>) {
+        try {
+            val arr = JSONArray()
+            list.take(600).forEach {
+                arr.put(JSONObject().put("t", it.title).put("l", it.link).put("m", it.time).put("s", it.source))
+            }
+            val tmp = File(file.path + ".tmp")
+            tmp.writeText(arr.toString())
+            tmp.renameTo(file)
+        } catch (_: Exception) {
+        }
+    }
+}
