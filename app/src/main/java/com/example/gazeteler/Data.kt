@@ -29,6 +29,7 @@ data class Headline(val title: String, val link: String, val time: Long, val sou
 // ad|site|rss|kategori (H=haber, T=teknoloji, S=spor). RSS yoksa "-"
 private const val DEFAULTS = """
 ABC Gazetesi|https://abcgazetesi.com.tr|https://www.abcgazetesi.com/rss|H
+Ajansspor|https://ajansspor.com|https://ajansspor.com/feed|S
 Akşam|https://www.aksam.com.tr|https://www.aksam.com.tr/rss/rss.asp|H
 Al-Monitor|https://www.al-monitor.com|https://www.al-monitor.com/rss|H
 Amerikanın Sesi|https://www.voaturkce.com|-|H
@@ -37,41 +38,92 @@ Anka Haber|https://ankahaber.net|-|H
 Artı Gerçek|https://www.artigercek.com|https://www.artigercek.com/rss|H
 Aydınlık|https://www.aydinlik.com.tr|https://www.aydinlik.com.tr/rss|H
 BBC Türkçe|https://www.bbc.com/turkce|https://feeds.bbci.co.uk/turkce/rss.xml|H
+beIN Sports|https://beinsports.com.tr|-|S
 Bianet|https://bianet.org|https://bianet.org/bianet.rss|H
 BirGün|https://www.birgun.net|https://www.birgun.net/xml/rss.xml|H
+Birikim|https://birikimdergisi.com/|-|H
 Bloomberg HT|https://www.bloomberght.com|https://www.bloomberght.com/rss|H
+Chip|https://www.chip.com.tr|https://www.chip.com.tr/rss|T
 CNN Türk|https://www.cnnturk.com|https://www.cnnturk.com/feed/rss/all/news|H
 Cumhuriyet|https://www.cumhuriyet.com.tr|https://www.cumhuriyet.com.tr/rss/son_dakika.xml|H
+Diken|https://www.diken.com.tr|https://www.diken.com.tr/feed|T
+DonanımHaber|https://www.donanimhaber.com|https://www.donanimhaber.com/rss/anasayfa|T
 Döviz.com|https://www.doviz.com|https://haber.doviz.com/rss|H
 Dünya|https://www.dunya.com|https://www.dunya.com/rss|H
 DW Türkçe|https://www.dw.com/tr/|https://rss.dw.com/xml/rss-tur-all|H
 Euronews|https://tr.euronews.com|https://tr.euronews.com/rss|H
-Habertürk|https://www.haberturk.com|https://www.haberturk.com/rss|H
-Halk TV|https://halktv.com.tr|https://halktv.com.tr/rss|H
-Hürriyet|https://www.hurriyet.com.tr|https://www.hurriyet.com.tr/rss/anasayfa|H
-Medyascope|https://medyascope.tv|https://medyascope.tv/feed/|H
-Milliyet|https://www.milliyet.com.tr|https://www.milliyet.com.tr/rss/rssnew/gundemrss.xml|H
-NTV|https://www.ntv.com.tr|https://www.ntv.com.tr/son-dakika.rss|H
-Sabah|https://www.sabah.com.tr|https://www.sabah.com.tr/rss/anasayfa.xml|H
-Sözcü|https://www.sozcu.com.tr|https://www.sozcu.com.tr/feeds-rss-category-sozcu|H
-T24|https://t24.com.tr|-|H
-TRT Haber|https://www.trthaber.com|https://www.trthaber.com/sondakika.rss|H
-Yeni Şafak|https://www.yenisafak.com|https://www.yenisafak.com/rss?take=60|H
-Chip|https://www.chip.com.tr|https://www.chip.com.tr/rss|T
-Diken|https://www.diken.com.tr|https://www.diken.com.tr/feed|T
-DonanımHaber|https://www.donanimhaber.com|https://www.donanimhaber.com/rss/anasayfa|T
-ShiftDelete|https://shiftdelete.net|https://shiftdelete.net/rss|T
-Technopat|https://www.technopat.net|https://www.technopat.net/feed/|T
-Webrazzi|https://webrazzi.com|https://webrazzi.com/feed|T
-Webtekno|https://www.webtekno.com|https://www.webtekno.com/rss.xml|T
-Ajansspor|https://ajansspor.com|https://ajansspor.com/feed|S
-beIN Sports|https://beinsports.com.tr|-|S
 Fanatik|https://www.fanatik.com.tr|-|S
 Fotomaç|https://www.fotomac.com.tr|https://www.fotomac.com.tr/rss/son24saat.xml|S
 Fotospor|https://www.fotospor.com.tr/|https://www.fotospor.com.tr/feed/rss_sondakika.xml|S
+Futbol Arena|https://www.futbolarena.com/|-|S
+Gazete Oksijen|https://gazeteoksijen.com/|-|H
+Gazete Pencere|https://www.gazetepencere.com/|-|H
+Gerçek Gündem|https://www.gercekgundem.com/|-|H
+Goal TR|https://www.goal.com/tr|-|S
+Google Haberler|https://news.google.com/|-|H
+Güneş|https://www.gunes.com/|-|H
+Haber Aktüel|https://www.haberaktuel.com/|-|H
+Haber7|https://www.haber7.com/|-|H
+Haberler.com|https://www.haberler.com/|-|H
+Habertürk|https://www.haberturk.com|https://www.haberturk.com/rss|H
+Halk TV|https://halktv.com.tr|https://halktv.com.tr/rss|H
+Hürriyet|https://www.hurriyet.com.tr|https://www.hurriyet.com.tr/rss/anasayfa|H
+Independent Türkçe|https://www.indyturk.com/|-|H
+Internet Haber|https://www.internethaber.com/|-|H
+Investing.com|https://tr.investing.com/|-|H
+Karar|https://www.karar.com/|-|H
+Kısa Dalga|https://kisadalga.net/|-|H
+Korkusuz Medya|https://www.korkusuz.com.tr/|-|H
+Log|https://www.log.com.tr/|-|T
 Maçkolik|https://www.mackolik.com|-|S
+Medyafaresi|https://www.medyafaresi.com/|-|H
+MedyaRadar|https://www.medyaradar.net/|-|H
+Medyascope|https://medyascope.tv|https://medyascope.tv/feed/|H
+Memurlar.Net|https://www.memurlar.net/|-|H
+Meteoroloji|https://mgm.gov.tr/|-|H
+Milliyet|https://www.milliyet.com.tr|https://www.milliyet.com.tr/rss/rssnew/gundemrss.xml|H
+Mynet|https://www.mynet.com/|-|H
+Nefes|https://www.nefes.com.tr/|-|H
+NTV|https://www.ntv.com.tr|https://www.ntv.com.tr/son-dakika.rss|H
 NTV Spor|https://www.ntvspor.net|https://www.ntvspor.net/rss/anasayfa|S
+OdaTV|https://www.odatv.com/son-dakika-haberleri|-|H
+Onedio|https://onedio.com/|-|H
+Ortadoğu|https://www.ortadogugazetesi.com/|-|H
+ParaAnaliz|https://www.paraanaliz.com/|-|H
+Posta|https://www.posta.com.tr/|-|H
+Sabah|https://www.sabah.com.tr|https://www.sabah.com.tr/rss/anasayfa.xml|H
+Serbestiyet|https://serbestiyet.com/ana-sayfa-mobil/|-|H
+ShiftDelete|https://shiftdelete.net|https://shiftdelete.net/rss|T
+Sol|https://haber.sol.org.tr/|-|H
+Son Dakika|https://www.sondakika.com/|-|H
+Sözcü|https://www.sozcu.com.tr|https://www.sozcu.com.tr/feeds-rss-category-sozcu|H
+Sözcü Spor|https://www.sozcu.com.tr/spor|-|S
 Sporx|https://www.sporx.com|-|S
+Sputnik|https://anlatilaninotesi.com.tr/|-|H
+Star|https://www.star.com.tr/|-|H
+Şok|https://www.sokgazetesi.com.tr/|-|H
+Takvim|https://www.takvim.com.tr/|-|H
+Technopat|https://www.technopat.net|https://www.technopat.net/feed/|T
+Tekno Kulis|https://www.turkuvazmedyagrubu.com.tr/sayfa/teknokulis|-|T
+Teknoloji Oku|https://www.teknolojioku.com/|-|T
+TeknoSeyir|https://teknoseyir.com/|-|T
+Tele1|https://www.tele1.com.tr/|-|H
+Teyit.org|https://teyit.org/|-|H
+Toplumsal|https://toplumsaltv.com.tr/|-|H
+TRT Haber|https://www.trthaber.com|https://www.trthaber.com/sondakika.rss|H
+Türkgün|https://www.turkgun.com/|-|H
+Türkiye Gazetesi|https://www.turkiyegazetesi.com.tr/|-|H
+TV100|https://www.tv100.com/|-|H
+Vatan|https://www.gazetevatan.com/|-|H
+Webrazzi|https://webrazzi.com|https://webrazzi.com/feed|T
+Webtekno|https://www.webtekno.com|https://www.webtekno.com/rss.xml|T
+Yayın Akışı|https://www.tvyayinakisi.com/|-|H
+Yeni Asır|https://www.yeniasir.com.tr/|-|H
+Yeni Asya|https://www.yeniasya.com.tr/|-|H
+Yeni Mesaj|https://www.yenimesaj.com.tr/|-|H
+Yeni Şafak|https://www.yenisafak.com|https://www.yenisafak.com/rss?take=60|H
+Yeniçağ|https://www.yenicaggazetesi.com/|-|H
+Yurt|https://www.yurtgazetesi.com.tr/|-|H
 """
 
 fun defaultSources(): List<Source> =
