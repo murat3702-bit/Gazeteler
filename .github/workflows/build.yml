@@ -107,21 +107,75 @@ jobs:
           out = pathlib.Path("app/src/main/assets/source_icons")
           out.mkdir(parents=True, exist_ok=True)
 
+          DOMAIN_HINTS = {
+              "amerikaninsesi": "voaturkce.com",
+              "anadoluajansi": "aa.com.tr",
+              "ankahaber": "ankahaber.net",
+              "birgun": "birgun.net",
+              "chip": "chip.com.tr",
+              "cnnturk": "cnnturk.com",
+              "cumhuriyet": "cumhuriyet.com.tr",
+              "diken": "diken.com.tr",
+              "donanimhaber": "donanimhaber.com",
+              "haberturk": "haberturk.com",
+              "hurriyet": "hurriyet.com.tr",
+              "logtr": "log.com.tr",
+              "milliyet": "milliyet.com.tr",
+              "ntv": "ntv.com.tr",
+              "shiftdelete": "shiftdelete.net",
+              "sozcu": "sozcu.com.tr",
+              "t24": "t24.com.tr",
+              "technopat": "technopat.net",
+              "teknokulis": "teknokulis.com",
+              "teknolojioku": "teknolojioku.com",
+              "teknoseyir": "teknoseyir.com",
+              "webrazzi": "webrazzi.com",
+              "webtekno": "webtekno.com",
+          }
+
+          def is_image(buf: bytes) -> bool:
+              if len(buf) < 12:
+                  return False
+              return (
+                  buf.startswith(b"\x89PNG\r\n\x1a\n")
+                  or buf.startswith(b"\xff\xd8\xff")
+                  or buf.startswith(b"RIFF") and buf[8:12] == b"WEBP"
+                  or buf.startswith(b"\x00\x00\x01\x00")
+              )
+
+          def fetch(url: str, referer: str | None = None) -> bytes | None:
+              headers = {"User-Agent": "Mozilla/5.0"}
+              if referer:
+                  headers["Referer"] = referer
+              req = urllib.request.Request(url, headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=12) as r:
+                      buf = r.read()
+                      return buf if is_image(buf) else None
+              except Exception:
+                  return None
+
           saved = 0
           for key, url in data.items():
               target = out / f"{key}.png"
-              if target.exists() and target.stat().st_size > 0:
+              if target.exists() and is_image(target.read_bytes()):
                   saved += 1
                   continue
-              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-              try:
-                  with urllib.request.urlopen(req, timeout=15) as r:
-                      content = r.read()
-                      if content:
-                          target.write_bytes(content)
-                          saved += 1
-              except Exception as e:
-                  print(f"Atlandı {key}: {e}")
+
+              buf = fetch(url, referer="https://barisefe.com/")
+              if not buf:
+                  domain = DOMAIN_HINTS.get(key, f"{key}.com.tr")
+                  buf = fetch(f"https://www.google.com/s2/favicons?domain={domain}&sz=128")
+              if not buf:
+                  domain = DOMAIN_HINTS.get(key, f"{key}.com")
+                  buf = fetch(f"https://www.google.com/s2/favicons?domain={domain}&sz=128")
+
+              if buf:
+                  target.write_bytes(buf)
+                  saved += 1
+              else:
+                  print(f"Atlandı {key}: ikon alınamadı")
+
           print(f"Hazır ikon sayısı: {saved}/{len(data)}")
           EOF
           else
