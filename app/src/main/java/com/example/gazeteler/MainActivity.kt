@@ -2,14 +2,17 @@ package com.example.gazeteler
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import android.os.Bundle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -42,6 +45,7 @@ import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.SportsSoccer
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -55,6 +59,7 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
@@ -82,6 +87,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -381,6 +387,8 @@ fun AddDialog(onDismiss: () -> Unit, onAdd: (String, String, String, Cat) -> Uni
 fun Reader(page: Page, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val holder = remember { arrayOfNulls<WebView>(1) }
+    var loadError by remember { mutableStateOf(false) }
+
     DisposableEffect(Unit) {
         onDispose {
             holder[0]?.let { w ->
@@ -391,10 +399,17 @@ fun Reader(page: Page, onBack: () -> Unit) {
             holder[0] = null
         }
     }
+
     BackHandler {
         val w = holder[0]
-        if (w != null && w.canGoBack()) w.goBack() else onBack()
+        if (w != null && w.canGoBack()) {
+            loadError = false
+            w.goBack()
+        } else {
+            onBack()
+        }
     }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -411,17 +426,75 @@ fun Reader(page: Page, onBack: () -> Unit) {
             )
         }
     ) { pad ->
-        AndroidView(
-            modifier = Modifier.padding(pad).fillMaxSize(),
-            factory = { c ->
-                WebView(c).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    webViewClient = AdBlockWebViewClient()
-                    holder[0] = this
-                    loadUrl(page.url)
+        Box(modifier = Modifier.padding(pad).fillMaxSize()) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { c ->
+                    WebView(c).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        CookieManager.getInstance().apply {
+                            setAcceptCookie(true)
+                            setAcceptThirdPartyCookies(this@apply, true)
+                        }
+                        webViewClient = object : AdBlockWebViewClient() {
+                            override fun onReceivedError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                error: WebResourceError?
+                            ) {
+                                super.onReceivedError(view, request, error)
+                                if (request?.isForMainFrame == true) {
+                                    loadError = true
+                                }
+                            }
+                        }
+                        holder[0] = this
+                        loadUrl(page.url)
+                    }
+                }
+            )
+
+            if (loadError) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Sayfa uygulama içinde yüklenemedi.",
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = page.url,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(20.dp))
+                    Button(onClick = {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page.url)))
+                    }) {
+                        Text("Tarayıcıda Aç")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = {
+                        loadError = false
+                        holder[0]?.loadUrl(page.url)
+                    }) {
+                        Text("Tekrar Dene")
+                    }
                 }
             }
-        )
+        }
     }
 }
