@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.view.ViewGroup
@@ -19,6 +20,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -85,6 +87,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -92,8 +95,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -102,8 +108,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.Collator
 import java.util.Locale
 import kotlin.math.abs
@@ -115,6 +123,108 @@ private fun openInExternalBrowser(context: Context, url: String) {
     } catch (_: ActivityNotFoundException) {
     }
 }
+
+private val SOURCE_ICON_KEYS: Set<String> = setOf(
+    "amerikaninsesi", "anadoluajansi", "ankahaber", "birgun", "birikim", "cgtnturk",
+    "demokrathaber", "dirilispostasi", "finansgundem", "googletr", "gunes", "halktv",
+    "independentturkish", "korkusuzmedya", "ligtv", "mackolik", "meteoroloji", "milligazete",
+    "skorsozcu", "sokgazetesi", "sol", "sozcu", "sporx", "star", "t24", "teknokulis",
+    "tele1", "teyitorg", "yeniasya", "yenimesaj", "abcgazetesi", "ajansspor", "aksam",
+    "almonitortr", "artigercek", "aydinlik", "bbcturkce", "bianet", "bloomberg", "chip",
+    "cnnturk", "cumhuriyet", "daktilo1984", "diken", "donanimhaber", "dwtr", "dovizcom",
+    "dunya", "ekonomim", "ensonhaber", "euronews", "eurosport", "evrensel", "f5haber",
+    "fanatik", "fotomac", "fotospor", "futbolarena", "gazeteoksijen", "gazetepencere",
+    "gercekgundem", "goal", "haberaktuel", "haber7", "haberler", "haberturk", "hurriyet",
+    "internethaber", "investingtr", "karar", "kisadalga", "logtr", "medyafaresi",
+    "medyaradar", "medyascope", "memurlarnet", "milliyet", "mynet", "nefes", "ntv",
+    "ntvspor", "odatv", "onedio", "ortadogu", "paraanaliz", "posta", "sabah", "serbestiyet",
+    "shiftdelete", "sondakika", "sputniknewstr", "takvim", "technopat", "teknolojioku",
+    "teknoseyir", "toplumsal", "trt", "tv100", "turkgun", "turkiyegazetesi", "vatan",
+    "webrazzi", "webtekno", "yeniasir", "yenisafak", "yenicag", "yurtgazetesi"
+)
+
+private val SOURCE_ICON_ALIASES: Map<String, String> = mapOf(
+    "abcgazetesi" to "abcgazetesi",
+    "almonitor" to "almonitortr",
+    "amerikaninsesi" to "amerikaninsesi",
+    "voaturkce" to "amerikaninsesi",
+    "anadoluajansi" to "anadoluajansi",
+    "aa" to "anadoluajansi",
+    "ankahaber" to "ankahaber",
+    "bbcturkce" to "bbcturkce",
+    "bbc" to "bbcturkce",
+    "beinsports" to "ligtv",
+    "bloomberght" to "bloomberg",
+    "cnnturk" to "cnnturk",
+    "dovizcom" to "dovizcom",
+    "dwturkce" to "dwtr",
+    "dw" to "dwtr",
+    "gazetevatan" to "vatan",
+    "goaltr" to "goal",
+    "googlehaberler" to "googletr",
+    "haberlercom" to "haberler",
+    "halktv" to "halktv",
+    "independentturkce" to "independentturkish",
+    "indyturk" to "independentturkish",
+    "investingcom" to "investingtr",
+    "kisadalga" to "kisadalga",
+    "korkusuzmedya" to "korkusuzmedya",
+    "log" to "logtr",
+    "mackolik" to "mackolik",
+    "medyaradar" to "medyaradar",
+    "memurlarnet" to "memurlarnet",
+    "ntvspor" to "ntvspor",
+    "odatv" to "odatv",
+    "ortadogu" to "ortadogu",
+    "sok" to "sokgazetesi",
+    "sozcuspor" to "skorsozcu",
+    "sputnik" to "sputniknewstr",
+    "teknokulis" to "teknokulis",
+    "teknolojioku" to "teknolojioku",
+    "teknoseyir" to "teknoseyir",
+    "teyitorg" to "teyitorg",
+    "trthaber" to "trt",
+    "turkiyegazetesi" to "turkiyegazetesi",
+    "yeniasir" to "yeniasir",
+    "yenicag" to "yenicag",
+    "yenisafak" to "yenisafak",
+    "yurt" to "yurtgazetesi"
+)
+
+private fun normalizeIconKey(raw: String): String {
+    val cleaned = raw.lowercase(Locale("tr", "TR"))
+        .replace("ç", "c")
+        .replace("ğ", "g")
+        .replace("ı", "i")
+        .replace("ö", "o")
+        .replace("ş", "s")
+        .replace("ü", "u")
+        .replace(Regex("[^a-z0-9]"), "")
+    return SOURCE_ICON_ALIASES[cleaned] ?: cleaned
+}
+
+private fun resolveSourceIconKey(sourceId: String, name: String, webUrl: String): String? {
+    val cleanId = sourceId.removePrefix("d:").removePrefix("c:")
+    for (candidate in listOf(cleanId, name)) {
+        val key = normalizeIconKey(candidate)
+        if (key in SOURCE_ICON_KEYS) return key
+    }
+    val host = runCatching { Uri.parse(webUrl).host?.lowercase(Locale.ROOT)?.removePrefix("www.") }.getOrNull()
+    if (!host.isNullOrBlank()) {
+        val hostKey = normalizeIconKey(host.substringBefore("."))
+        if (hostKey in SOURCE_ICON_KEYS) return hostKey
+    }
+    return null
+}
+
+private suspend fun loadEmbeddedIconBitmap(context: Context, iconKey: String): ImageBitmap? =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            context.assets.open("source_icons/$iconKey.png").use { input ->
+                BitmapFactory.decodeStream(input)?.asImageBitmap()
+            }
+        }.getOrNull()
+    }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -319,7 +429,7 @@ fun SourceRow(s: Source, fav: Boolean, onOpen: () -> Unit, onFav: () -> Unit, on
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Avatar(s.name)
+        Avatar(name = s.name, sourceId = s.id, webUrl = s.webUrl)
         Spacer(Modifier.width(16.dp))
         Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         if (s.custom) {
@@ -338,20 +448,43 @@ fun SourceRow(s: Source, fav: Boolean, onOpen: () -> Unit, onFav: () -> Unit, on
 }
 
 @Composable
-fun Avatar(name: String) {
+fun Avatar(name: String, sourceId: String = "", webUrl: String = "") {
+    val ctx = LocalContext.current
+    val iconKey = remember(sourceId, name, webUrl) {
+        resolveSourceIconKey(sourceId, name, webUrl)
+    }
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, key1 = iconKey) {
+        value = if (iconKey != null) loadEmbeddedIconBitmap(ctx, iconKey) else null
+    }
+
     Box(
         Modifier
             .size(44.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(Color.hsv((abs(name.hashCode()) % 360).toFloat(), 0.55f, 0.65f)),
+            .background(
+                if (bitmap != null) Color(0xFFF4F6F7)
+                else Color.hsv((abs(name.hashCode()) % 360).toFloat(), 0.55f, 0.65f)
+            ),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            name.first().uppercase(),
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            style = MaterialTheme.typography.titleMedium
-        )
+        val bmp = bitmap
+        if (bmp != null) {
+            Image(
+                bitmap = bmp,
+                contentDescription = name,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(6.dp),
+                contentScale = ContentScale.Fit
+            )
+        } else {
+            Text(
+                name.first().uppercase(),
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleMedium
+            )
+        }
     }
 }
 
