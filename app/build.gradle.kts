@@ -21,8 +21,8 @@ android {
         applicationId = "com.example.gazeteler"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.09"
+        versionCode = 11
+        versionName = "1.10"
 
         base.archivesName.set("gazeteler")
         resourceConfigurations += listOf("tr")
