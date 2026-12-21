@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.view.ViewGroup
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -830,10 +831,12 @@ fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     setBackgroundColor(if (isDarkTheme) Color.Black.toArgb() else Color.White.toArgb())
-                    webViewClient = object : AdBlockWebViewClient() {
-                        override fun onPageFinished(view: WebView, url: String?) {
-                            super.onPageFinished(view, url)
-                            applyReaderDarkCss(view, forceDarkSite)
+                    webViewClient = AdBlockWebViewClient()
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                            if (newProgress == 100 && view != null) {
+                                applyReaderDarkCss(view, forceDarkSite)
+                            }
                         }
                     }
                     holder[0] = this
