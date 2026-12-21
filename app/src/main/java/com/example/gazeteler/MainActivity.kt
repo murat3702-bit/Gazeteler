@@ -19,8 +19,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.browser.customtabs.CustomTabColorSchemeParams
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -110,36 +108,11 @@ import java.text.Collator
 import java.util.Locale
 import kotlin.math.abs
 
-private val EXTERNAL_FALLBACK_HOSTS = setOf(
-    "voaturkce.com",
-    "www.voaturkce.com",
-    "haberturk.com",
-    "www.haberturk.com",
-    "m.haberturk.com"
-)
-
-private fun shouldOpenInCustomTabs(url: String): Boolean {
-    val host = runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT) }.getOrNull() ?: return false
-    return EXTERNAL_FALLBACK_HOSTS.any { host == it || host.endsWith(".$it") }
-}
-
-private fun openInCustomTabs(context: Context, url: String, toolbarColor: Int) {
-    val uri = Uri.parse(url)
-    val customTabsIntent = CustomTabsIntent.Builder()
-        .setDefaultColorSchemeParams(
-            CustomTabColorSchemeParams.Builder()
-                .setToolbarColor(toolbarColor)
-                .build()
-        )
-        .setShowTitle(true)
-        .build()
+private fun openInExternalBrowser(context: Context, url: String) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
     try {
-        customTabsIntent.launchUrl(context, uri)
+        context.startActivity(intent)
     } catch (_: ActivityNotFoundException) {
-        try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-        } catch (_: ActivityNotFoundException) {
-        }
     }
 }
 
@@ -432,22 +405,6 @@ fun AddDialog(onDismiss: () -> Unit, onAdd: (String, String, String, Cat) -> Uni
 @Composable
 fun Reader(page: Page, onBack: () -> Unit) {
     val ctx = LocalContext.current
-    val toolbarColor = MaterialTheme.colorScheme.surface.toArgb()
-    val customTabsOnly = remember(page.url) { shouldOpenInCustomTabs(page.url) }
-
-    if (customTabsOnly) {
-        LaunchedEffect(page.url) {
-            openInCustomTabs(ctx, page.url, toolbarColor)
-            onBack()
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-        )
-        return
-    }
-
     val holder = remember { arrayOfNulls<WebView>(1) }
     var loadError by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
@@ -498,8 +455,8 @@ fun Reader(page: Page, onBack: () -> Unit) {
                 actions = {
                     IconButton(onClick = {
                         val url = holder[0]?.url ?: page.url
-                        openInCustomTabs(ctx, url, toolbarColor)
-                    }) { Icon(Icons.Outlined.OpenInBrowser, "Uygulama içinde aç") }
+                        openInExternalBrowser(ctx, url)
+                    }) { Icon(Icons.Outlined.OpenInBrowser, "Tarayıcıda aç") }
                 }
             )
         }
@@ -628,9 +585,9 @@ fun Reader(page: Page, onBack: () -> Unit) {
                     )
                     Spacer(Modifier.height(20.dp))
                     Button(onClick = {
-                        openInCustomTabs(ctx, page.url, toolbarColor)
+                        openInExternalBrowser(ctx, page.url)
                     }) {
-                        Text("Uygulama İçinde Aç")
+                        Text("Tarayıcıda Aç")
                     }
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = {
