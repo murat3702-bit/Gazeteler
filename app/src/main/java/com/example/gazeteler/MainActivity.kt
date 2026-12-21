@@ -1,6 +1,8 @@
 package com.example.gazeteler
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.view.ViewGroup
@@ -78,6 +80,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -88,8 +91,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -98,10 +101,32 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.Collator
 import java.util.Locale
 import kotlin.math.abs
+
+private val EXTERNAL_FALLBACK_HOSTS = setOf(
+    "voaturkce.com",
+    "www.voaturkce.com",
+    "haberturk.com",
+    "www.haberturk.com",
+    "m.haberturk.com"
+)
+
+private fun shouldOpenExternally(url: String): Boolean {
+    val host = runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT) }.getOrNull() ?: return false
+    return EXTERNAL_FALLBACK_HOSTS.any { host == it || host.endsWith(".$it") }
+}
+
+private fun openInExternalBrowser(context: android.content.Context, url: String) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -392,11 +417,38 @@ fun AddDialog(onDismiss: () -> Unit, onAdd: (String, String, String, Cat) -> Uni
 @Composable
 fun Reader(page: Page, onBack: () -> Unit) {
     val ctx = LocalContext.current
+    val externalOnly = remember(page.url) { shouldOpenExternally(page.url) }
+
+    if (externalOnly) {
+        LaunchedEffect(page.url) {
+            openInExternalBrowser(ctx, page.url)
+            onBack()
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        )
+        return
+    }
+
     val holder = remember { arrayOfNulls<WebView>(1) }
     var loadError by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
     var progress by remember { mutableIntStateOf(0) }
+    var retryKey by remember { mutableIntStateOf(0) }
     val readerBgColor = MaterialTheme.colorScheme.background
+
+    LaunchedEffect(page.url, retryKey, isLoading, loadError) {
+        if (isLoading && !loadError) {
+            delay(12_000L)
+            if (isLoading && !loadError) {
+                holder[0]?.stopLoading()
+                isLoading = false
+                loadError = true
+            }
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -430,7 +482,7 @@ fun Reader(page: Page, onBack: () -> Unit) {
                 actions = {
                     IconButton(onClick = {
                         val url = holder[0]?.url ?: page.url
-                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        openInExternalBrowser(ctx, url)
                     }) { Icon(Icons.Outlined.OpenInBrowser, "Tarayıcıda aç") }
                 }
             )
@@ -469,7 +521,7 @@ fun Reader(page: Page, onBack: () -> Unit) {
                                 request: WebResourceRequest
                             ): WebResourceResponse? = adBlock.shouldInterceptRequest(view, request)
 
-                            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                 super.onPageStarted(view, url, favicon)
                                 loadError = false
                                 isLoading = true
@@ -487,6 +539,18 @@ fun Reader(page: Page, onBack: () -> Unit) {
                             ) {
                                 super.onReceivedError(view, request, error)
                                 if (request?.isForMainFrame == true) {
+                                    isLoading = false
+                                    loadError = true
+                                }
+                            }
+
+                            override fun onReceivedHttpError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                errorResponse: WebResourceResponse?
+                            ) {
+                                super.onReceivedHttpError(view, request, errorResponse)
+                                if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) {
                                     isLoading = false
                                     loadError = true
                                 }
@@ -548,7 +612,7 @@ fun Reader(page: Page, onBack: () -> Unit) {
                     )
                     Spacer(Modifier.height(20.dp))
                     Button(onClick = {
-                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page.url)))
+                        openInExternalBrowser(ctx, page.url)
                     }) {
                         Text("Tarayıcıda Aç")
                     }
@@ -557,6 +621,7 @@ fun Reader(page: Page, onBack: () -> Unit) {
                         loadError = false
                         isLoading = true
                         progress = 0
+                        retryKey += 1
                         holder[0]?.loadUrl(page.url)
                     }) {
                         Text("Tekrar Dene")
