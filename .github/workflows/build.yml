@@ -37,7 +37,7 @@ jobs:
           # 1. versionCode değerini +1 artırır
           CURRENT_CODE=$(grep -E 'versionCode' "$FILE" | grep -oE '[0-9]+' | head -n 1)
           NEW_CODE=$(( ${CURRENT_CODE:-0} + 1 ))
-          sed -i -E "s/(versionCode[[:space:]]*=[[:space:]]*)[0-9]+/\1$NEW_CODE/" "$FILE"
+          sed -i -E "s/(versionCode[[:space:]]*=[[:space:]]*)[0-9]+/$NEW_CODE/" "$FILE"
 
           # 2. versionName değerini esnek şekilde okur ve +0.01 artırır
           CURRENT_NAME=$(grep -E 'versionName' "$FILE" | grep -oE '[0-9]+\.[0-9]+' | head -n 1)
@@ -54,7 +54,7 @@ jobs:
             MINOR=0
           fi
           NEW_NAME=$(printf "%d.%02d" "$MAJOR" "$MINOR")
-          sed -i -E "s/(versionName[[:space:]]*=[[:space:]]*\")[^\"]+(\")/\1$NEW_NAME\2/" "$FILE"
+          sed -i -E "s/(versionName[[:space:]]*=[[:space:]]*")[^"]+(")/$NEW_NAME/" "$FILE"
 
           echo "Yeni Sürüm -> versionCode: $NEW_CODE | versionName: $NEW_NAME"
 
@@ -92,6 +92,40 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -di > app/release-key.jks
+          fi
+
+      - name: Gazete ikonlarını assets içine indir
+        if: github.event_name != 'schedule'
+        run: |
+          OUT_DIR="app/src/main/assets/source_icons"
+          mkdir -p "$OUT_DIR"
+          if [ -f "source_icons.json" ]; then
+            python3 - <<'EOF'
+          import json, pathlib, urllib.request
+
+          data = json.loads(pathlib.Path("source_icons.json").read_text(encoding="utf-8"))
+          out = pathlib.Path("app/src/main/assets/source_icons")
+          out.mkdir(parents=True, exist_ok=True)
+
+          saved = 0
+          for key, url in data.items():
+              target = out / f"{key}.png"
+              if target.exists() and target.stat().st_size > 0:
+                  saved += 1
+                  continue
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as r:
+                      content = r.read()
+                      if content:
+                          target.write_bytes(content)
+                          saved += 1
+              except Exception as e:
+                  print(f"Atlandı {key}: {e}")
+          print(f"Hazır ikon sayısı: {saved}/{len(data)}")
+          EOF
+          else
+            echo "Uyarı: source_icons.json bulunamadı, mevcut assets/source_icons kullanılacak."
           fi
 
       - name: Release APK derle ve isimlendir
@@ -135,8 +169,7 @@ jobs:
             fi
           done
 
-          gh release list --repo "${{ github.repository }}" --limit 100 --json tagName,createdAt \
-            --jq ".[] | select(.createdAt < \"$CUTOFF\") | .tagName" | while read -r TAG; do
+          gh release list --repo "${{ github.repository }}" --limit 100 --json tagName,createdAt             --jq ".[] | select(.createdAt < "$CUTOFF") | .tagName" | while read -r TAG; do
               if [ -n "$TAG" ] && [ "$TAG" != "$LATEST_TAG" ]; then
                 echo "Siliniyor: $TAG"
                 gh release delete "$TAG" --repo "${{ github.repository }}" --yes --cleanup-tag
