@@ -43,12 +43,12 @@ class MainVm(app: Application) : AndroidViewModel(app) {
 
     val all: List<Source> get() = defaults.filter { it.id !in deletedIds } + custom
 
-    fun updateStartTab(i: Int) {
+    fun setStartTab(i: Int) {
         startTab = i
         store.saveStartTab(i)
     }
 
-    fun updateStartWithFavs(b: Boolean) {
+    fun setStartWithFavs(b: Boolean) {
         startWithFavs = b
         store.saveStartWithFavs(b)
     }

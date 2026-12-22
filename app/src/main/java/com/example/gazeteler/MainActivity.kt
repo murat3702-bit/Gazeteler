@@ -4,9 +4,16 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Switch
 import android.os.Bundle
+import android.view.ContextThemeWrapper
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
+import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -229,87 +236,69 @@ private val OledDarkScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF1D2226)
 )
 
-private val NATIVE_DARK_HOSTS = listOf(
-    "bloomberght.com"
-)
+// NOT: html'in arka planı sayfa zemini (canvas) olarak çizilir ve WebView'de filtreden etkilenmez.
+// Bu yüzden zemin doğrudan SİYAH verilir; kutuların kendi beyaz arka planları filtreyle siyaha döner.
+// Okuyucu koyu modu: tüm siteler için TEK yöntem (renk eviriği). Siteler WebView içinde
+// her zaman "açık tema" olarak çizilir; koyu mod yalnızca bu filtreyle uygulanır.
+// Resim/video/iframe ve CSS arka plan resimleri tekrar evrilerek orijinal renklerine döner.
+private const val DARK_ON_JS = """
+(function () {
+  try {
+    var ID = 'gazeteler-dark-css';
+    var css = 'html{filter:invert(1) hue-rotate(180deg)!important;background-color:#000!important;}' +
+      'img,picture,video,canvas,iframe,embed,object,[data-gz-bg="1"]{filter:invert(1) hue-rotate(180deg)!important;}';
+    function ensureStyle() {
+      var el = document.getElementById(ID);
+      if (!el) {
+        el = document.createElement('style');
+        el.id = ID;
+        (document.head || document.documentElement).appendChild(el);
+      }
+      if (el.textContent !== css) el.textContent = css;
+    }
+    var SEL = '[style*="background"],[class*="img" i],[class*="image" i],[class*="photo" i],' +
+      '[class*="cover" i],[class*="thumb" i],[class*="hero" i],[class*="slide" i],' +
+      '[class*="video" i],[class*="banner" i]';
+    function mark() {
+      var list = document.querySelectorAll(SEL);
+      var n = Math.min(list.length, 800);
+      for (var i = 0; i < n; i++) {
+        var el = list[i];
+        if (el.hasAttribute('data-gz-bg') || el.hasAttribute('data-gz-c')) continue;
+        var bg = getComputedStyle(el).backgroundImage;
+        if (bg && bg.indexOf('url(') !== -1) el.setAttribute('data-gz-bg', '1');
+        else el.setAttribute('data-gz-c', '1');
+      }
+    }
+    ensureStyle();
+    mark();
+    if (window.__gzDarkObs) { try { window.__gzDarkObs.disconnect(); } catch (e) {} }
+    var timer = null;
+    var obs = new MutationObserver(function () {
+      if (timer) return;
+      timer = setTimeout(function () { timer = null; ensureStyle(); mark(); }, 300);
+    });
+    obs.observe(document.documentElement, { childList: true, subtree: true });
+    window.__gzDarkObs = obs;
+    setTimeout(function () { try { obs.disconnect(); } catch (e) {} }, 15000);
+  } catch (e) {}
+})();
+"""
 
-private val INVERT_DARK_HOSTS = listOf(
-    "aksam.com.tr"
-)
+private const val DARK_OFF_JS = """
+(function () {
+  try {
+    var el = document.getElementById('gazeteler-dark-css');
+    if (el) el.remove();
+    if (window.__gzDarkObs) { try { window.__gzDarkObs.disconnect(); } catch (e) {} }
+    var m = document.querySelectorAll('[data-gz-bg]');
+    for (var i = 0; i < m.length; i++) m[i].removeAttribute('data-gz-bg');
+  } catch (e) {}
+})();
+"""
 
 private fun applyReaderDarkCss(webView: WebView, enabled: Boolean) {
-    val currentUrl = webView.url.orEmpty()
-    val host = runCatching { Uri.parse(currentUrl).host?.lowercase(Locale.ROOT).orEmpty() }.getOrDefault("")
-    val isNativeDark = NATIVE_DARK_HOSTS.any { host.contains(it) }
-    val isInvertSite = INVERT_DARK_HOSTS.any { host.contains(it) }
-
-    val js = if (!enabled || isNativeDark) {
-        """
-        (function() {
-          const el = document.getElementById('gazeteler-oled-css');
-          if (el) el.remove();
-        })();
-        """.trimIndent()
-    } else if (isInvertSite) {
-        """
-        (function() {
-          const id = 'gazeteler-oled-css';
-          let el = document.getElementById(id);
-          if (!el) {
-            el = document.createElement('style');
-            el.id = id;
-            (document.head || document.documentElement).appendChild(el);
-          }
-          el.textContent = `
-            html { filter: invert(0.92) hue-rotate(180deg) !important; background: #000 !important; color-scheme: dark !important; }
-            img, video, picture, canvas, svg, [style*="background-image"] {
-              filter: invert(1) hue-rotate(180deg) !important;
-            }
-          `;
-        })();
-        """.trimIndent()
-    } else {
-        """
-        (function() {
-          const id = 'gazeteler-oled-css';
-          let el = document.getElementById(id);
-          if (!el) {
-            el = document.createElement('style');
-            el.id = id;
-            (document.head || document.documentElement).appendChild(el);
-          }
-          el.textContent = `
-            :root { color-scheme: dark !important; }
-            html, body {
-              background-color: #0b0d0f !important;
-              color: #e6eaee !important;
-            }
-            main, article, section, header, footer, nav, aside,
-            [class*="card"], [class*="news"], [class*="headline"], [class*="list"], [class*="bar"] {
-              background-color: #0b0d0f !important;
-              color: #e6eaee !important;
-              border-color: #22282e !important;
-            }
-            a, h1, h2, h3, h4, p, span, li {
-              color: inherit !important;
-            }
-            input, textarea, select, button {
-              background-color: #15191d !important;
-              color: #f0f3f5 !important;
-              border-color: #2c333a !important;
-            }
-            img, video, picture, canvas, svg {
-              filter: none !important;
-              opacity: 1 !important;
-            }
-          `;
-        })();
-        """.trimIndent()
-    }
-    webView.evaluateJavascript(js, null)
-    if (!enabled || isNativeDark) {
-        webView.post { webView.invalidate() }
-    }
+    webView.evaluateJavascript(if (enabled) DARK_ON_JS else DARK_OFF_JS, null)
 }
 
 class MainActivity : ComponentActivity() {
@@ -362,8 +351,13 @@ fun App(
     onThemeModeChange: (ThemeMode) -> Unit,
     vm: MainVm = viewModel()
 ) {
-    var filter by remember { mutableStateOf(Filter.ALL) }
-    var tab by remember { mutableIntStateOf(0) }
+    // Açılışta: "Favoriler ile başla" açık ve favori varsa Favoriler, sayfa da ayarlardaki başlangıç sekmesi
+    var filter by remember {
+        mutableStateOf(if (vm.startWithFavs && vm.all.any { it.id in vm.favs }) Filter.FAV else Filter.ALL)
+    }
+    var tab by remember { mutableIntStateOf(vm.startTab) }
+    var showSettings by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<Source?>(null) }
     var page by remember { mutableStateOf<Page?>(null) }
     var showAdd by remember { mutableStateOf(false) }
     var showTheme by remember { mutableStateOf(false) }
@@ -394,6 +388,10 @@ fun App(
     val p = page
     if (p != null) {
         Reader(page = p, isDarkTheme = isDarkTheme) { page = null }
+        return
+    }
+    if (showSettings) {
+        SettingsScreen(vm = vm) { showSettings = false }
         return
     }
 
@@ -435,6 +433,16 @@ fun App(
                 }
                 Spacer(Modifier.weight(1f))
                 HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
+                NavigationDrawerItem(
+                    label = { Text("Ayarlar") },
+                    icon = { Icon(Icons.Outlined.Settings, null) },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawer.close() }
+                        showSettings = true
+                    },
+                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                )
                 NavigationDrawerItem(
                     label = { Text("Tema: ${themeMode.label}") },
                     icon = { Icon(Icons.Outlined.Palette, null) },
@@ -537,7 +545,7 @@ fun App(
                                 fav = s.id in vm.favs,
                                 onOpen = { page = Page(s.name, s.webUrl) },
                                 onFav = { vm.toggleFav(s.id) },
-                                onDelete = { vm.removeCustom(s.id) }
+                                onDelete = { deleteTarget = s }
                             )
                             HorizontalDivider()
                         }
@@ -595,6 +603,22 @@ fun App(
                 say(vm.applyBackup(bk, true))
                 pendingImport = null
             }
+        )
+    }
+
+    deleteTarget?.let { t ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Gazeteyi sil") },
+            text = { Text("\"${t.name}\" listeden tamamen silinsin mi? Favorilerden de kaldırılır.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.deleteSource(t)
+                    deleteTarget = null
+                    say("${t.name} silindi")
+                }) { Text("Sil", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Vazgeç") } }
         )
     }
 
@@ -718,30 +742,130 @@ fun HeadlineRow(h: Headline, onClick: () -> Unit) {
     HorizontalDivider()
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SourceRow(s: Source, fav: Boolean, onOpen: () -> Unit, onFav: () -> Unit, onDelete: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpen)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Avatar(name = s.name, sourceId = s.id, webUrl = s.webUrl)
-        Spacer(Modifier.width(16.dp))
-        Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        if (s.custom) {
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Filled.Delete, "Sil", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .combinedClickable(onClick = onOpen, onLongClick = { menu = true })
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Avatar(name = s.name, sourceId = s.id, webUrl = s.webUrl)
+            Spacer(Modifier.width(16.dp))
+            Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            if (s.custom) {
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Filled.Delete, "Sil", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            IconButton(onClick = onFav) {
+                Icon(
+                    if (fav) Icons.Filled.Star else Icons.Filled.StarBorder,
+                    "Favori",
+                    tint = if (fav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
-        IconButton(onClick = onFav) {
-            Icon(
-                if (fav) Icons.Filled.Star else Icons.Filled.StarBorder,
-                "Favori",
-                tint = if (fav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("Sil") },
+                leadingIcon = { Icon(Icons.Filled.Delete, null) },
+                onClick = {
+                    menu = false
+                    onDelete()
+                }
             )
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(vm: MainVm, onBack: () -> Unit) {
+    var showStart by remember { mutableStateOf(false) }
+    val pages = listOf("Son Dakika", "Gazeteler")
+    BackHandler(onBack = onBack)
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Ayarlar") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Geri") }
+                }
+            )
+        }
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxWidth()) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { showStart = true }
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
+            ) {
+                Text("Başlangıç sayfası", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    pages.getOrElse(vm.startTab) { pages[0] },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { vm.setStartWithFavs(!vm.startWithFavs) }
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Favoriler ile başla", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Eğer favori listen varsa favoriler ile başla",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(16.dp))
+                Switch(checked = vm.startWithFavs, onCheckedChange = { vm.setStartWithFavs(it) })
+            }
+        }
+    }
+    if (showStart) {
+        AlertDialog(
+            onDismissRequest = { showStart = false },
+            title = { Text("Başlangıç sayfası") },
+            text = {
+                Column {
+                    pages.forEachIndexed { i, label ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    vm.setStartTab(i)
+                                    showStart = false
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = vm.startTab == i,
+                                onClick = {
+                                    vm.setStartTab(i)
+                                    showStart = false
+                                }
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showStart = false }) { Text("Kapat") } }
+        )
     }
 }
 
@@ -832,6 +956,7 @@ fun AddDialog(onDismiss: () -> Unit, onAdd: (String, String, String, Cat) -> Uni
     )
 }
 
+@Suppress("DEPRECATION")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
@@ -843,6 +968,11 @@ fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
 
     LaunchedEffect(page.url) {
         lastUrl = null
+    }
+
+    // Düğmeye basılınca ya da tema değişince koyu modu sayfaya uygula / kaldır
+    LaunchedEffect(forceDarkSite) {
+        holder[0]?.let { applyReaderDarkCss(it, forceDarkSite) }
     }
 
     DisposableEffect(Unit) {
@@ -869,7 +999,6 @@ fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
                 actions = {
                     IconButton(onClick = {
                         forceDarkSite = !forceDarkSite
-                        holder[0]?.let { applyReaderDarkCss(it, forceDarkSite) }
                     }) {
                         Icon(
                             Icons.Outlined.Contrast,
@@ -888,10 +1017,20 @@ fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
         AndroidView(
             modifier = Modifier.padding(pad).fillMaxSize(),
             factory = { c ->
-                WebView(c).apply {
+                // Açık temalı bağlam: WebView, uygulamanın/cihazın karanlık temasını görüp
+                // sitelere "prefers-color-scheme: dark" bildirmesin. Koyu modu biz uyguluyoruz.
+                WebView(ContextThemeWrapper(c, android.R.style.Theme_DeviceDefault_Light_NoActionBar)).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    setBackgroundColor(if (isDarkTheme) Color.Black.toArgb() else Color.White.toArgb())
+                    // WebView'in kendi otomatik karartmasını kapat (bizim filtreyle çakışıyordu)
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        settings.isAlgorithmicDarkeningAllowed = false
+                    } else if (Build.VERSION.SDK_INT >= 29) {
+                        settings.forceDark = WebSettings.FORCE_DARK_OFF
+                    }
+                    // Arka plan, sayfanın gerçek görünümüne göre: evirik koyu modda siyah, aksi halde beyaz
+                    setBackgroundColor(if (currentForceDark) Color.Black.toArgb() else Color.White.toArgb())
+                    var earlyFor: String? = null
                     webViewClient = object : AdBlockWebViewClient() {
                         override fun onPageFinished(view: WebView, url: String?) {
                             super.onPageFinished(view, url)
@@ -906,8 +1045,14 @@ fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
                     }
                     webChromeClient = object : WebChromeClient() {
                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                            if (newProgress == 100 && view != null) {
-                                applyReaderDarkCss(view, currentForceDark)
+                            if (view != null) {
+                                // Sayfa çizilirken (yanıp sönmeyi önlemek için) bir kez, bitince tekrar uygula
+                                if (newProgress in 30..99 && view.url != earlyFor) {
+                                    earlyFor = view.url
+                                    applyReaderDarkCss(view, currentForceDark)
+                                } else if (newProgress == 100) {
+                                    applyReaderDarkCss(view, currentForceDark)
+                                }
                             }
                         }
                     }
@@ -916,8 +1061,7 @@ fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
                 }
             },
             update = { w ->
-                w.setBackgroundColor(if (isDarkTheme) Color.Black.toArgb() else Color.White.toArgb())
-                applyReaderDarkCss(w, forceDarkSite)
+                w.setBackgroundColor(if (forceDarkSite) Color.Black.toArgb() else Color.White.toArgb())
             }
         )
     }
