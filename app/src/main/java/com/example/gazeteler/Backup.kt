@@ -11,7 +11,12 @@ object Backup {
     const val FORMAT = 1
 
     data class FavRef(val id: String, val name: String, val webUrl: String)
-    data class Parsed(val favs: List<FavRef>, val custom: List<Source>, val appVersion: String)
+    data class Parsed(
+        val favs: List<FavRef>,
+        val custom: List<Source>,
+        val appVersion: String,
+        val deleted: List<String> = emptyList()
+    )
 
     fun fix(u: String): String {
         val t = u.trim()
@@ -23,7 +28,13 @@ object Backup {
         u.trim().lowercase().removePrefix("https://").removePrefix("http://")
             .removePrefix("www.").trimEnd('/')
 
-    fun export(all: List<Source>, favs: Set<String>, custom: List<Source>, appVersion: String): String {
+    fun export(
+        all: List<Source>,
+        favs: Set<String>,
+        custom: List<Source>,
+        deleted: Set<String>,
+        appVersion: String
+    ): String {
         val root = JSONObject()
         root.put("app", "Gazeteler")
         root.put("format", FORMAT)
@@ -48,6 +59,7 @@ object Backup {
             )
         }
         root.put("customSources", ca)
+        root.put("deletedSources", JSONArray(deleted.toList()))
         return root.toString(2)
     }
 
@@ -82,6 +94,14 @@ object Backup {
                 )
             }
         }
-        return Parsed(favs, custom, o.optString("appVersion"))
+        val deleted = ArrayList<String>()
+        val da = o.optJSONArray("deletedSources")
+        if (da != null) {
+            for (i in 0 until da.length()) {
+                val id = da.optString(i)
+                if (id.isNotBlank()) deleted += id
+            }
+        }
+        return Parsed(favs, custom, o.optString("appVersion"), deleted)
     }
 }

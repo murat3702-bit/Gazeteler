@@ -34,7 +34,37 @@ class MainVm(app: Application) : AndroidViewModel(app) {
     var loading by mutableStateOf(true)
         private set
 
-    val all: List<Source> get() = defaults + custom
+    var deletedIds by mutableStateOf(store.deletedIds())
+        private set
+    var startTab by mutableStateOf(store.startTab())
+        private set
+    var startWithFavs by mutableStateOf(store.startWithFavs())
+        private set
+
+    val all: List<Source> get() = defaults.filter { it.id !in deletedIds } + custom
+
+    fun setStartTab(i: Int) {
+        startTab = i
+        store.saveStartTab(i)
+    }
+
+    fun setStartWithFavs(b: Boolean) {
+        startWithFavs = b
+        store.saveStartWithFavs(b)
+    }
+
+    /** Gazeteyi tamamen siler: özel kaynak listeden çıkar, varsayılan olan "silinenler"e eklenir. */
+    fun deleteSource(s: Source) {
+        if (s.custom) {
+            removeCustom(s.id)
+        } else {
+            deletedIds = deletedIds + s.id
+            favs = favs - s.id
+            store.saveDeletedIds(deletedIds)
+            store.saveFavorites(favs)
+        }
+        headlines = headlines.filter { it.source != s.name }
+    }
 
     init {
         // 1) Önbelleği hemen göster  2) ağ güncellemesini arka planda başlat
@@ -125,7 +155,7 @@ class MainVm(app: Application) : AndroidViewModel(app) {
     // ---------- Yedekleme ----------
 
     fun exportBackup(uri: Uri, onDone: (String) -> Unit) {
-        val json = Backup.export(all, favs, custom, BuildConfig.VERSION_NAME)
+        val json = Backup.export(all, favs, custom, deletedIds, BuildConfig.VERSION_NAME)
         val favCount = all.count { it.id in favs }
         val customCount = custom.size
         viewModelScope.launch {
@@ -161,6 +191,10 @@ class MainVm(app: Application) : AndroidViewModel(app) {
 
     /** overwrite=false: birleştir (ID/URL eşleşenler tekrar eklenmez); true: mevcut veriyi yedekle değiştir. */
     fun applyBackup(bk: Backup.Parsed, overwrite: Boolean): String {
+        val defaultIds = defaults.map { it.id }.toSet()
+        val importedDeleted = bk.deleted.filter { it in defaultIds }.toSet()
+        val newDeleted = if (overwrite) importedDeleted else deletedIds + importedDeleted
+        val activeDefaults = defaults.filter { it.id !in newDeleted }
         val idMap = HashMap<String, String>()
         val result = ArrayList<Source>()
         if (!overwrite) result += custom
@@ -170,7 +204,7 @@ class MainVm(app: Application) : AndroidViewModel(app) {
         bk.custom.forEach { s ->
             val web = Backup.fix(s.webUrl)
             val key = Backup.normUrl(web)
-            val sameId = defaults.firstOrNull { Backup.normUrl(it.webUrl) == key }?.id
+            val sameId = activeDefaults.firstOrNull { Backup.normUrl(it.webUrl) == key }?.id
                 ?: result.firstOrNull { Backup.normUrl(it.webUrl) == key }?.id
             if (sameId != null) {
                 idMap[s.id] = sameId
@@ -186,7 +220,7 @@ class MainVm(app: Application) : AndroidViewModel(app) {
             }
         }
 
-        val pool = defaults + result
+        val pool = activeDefaults + result
         val validIds = pool.map { it.id }.toSet()
         val importedFavs = bk.favs.mapNotNull { f ->
             idMap[f.id]
@@ -197,16 +231,20 @@ class MainVm(app: Application) : AndroidViewModel(app) {
         }.toSet()
 
         val oldFavs = favs
-        val newFavs = if (overwrite) importedFavs else favs + importedFavs
+        val newFavs = (if (overwrite) importedFavs else favs + importedFavs)
+            .filter { it in validIds }.toSet()
 
         custom = result
         favs = newFavs
+        deletedIds = newDeleted
+        store.saveDeletedIds(newDeleted)
         store.saveCustom(custom)
         store.saveFavorites(favs)
         refresh()
 
         return if (overwrite) {
-            "Yedek geri yüklendi: ${newFavs.size} favori, ${result.size} özel kaynak"
+            "Yedek geri yüklendi: ${newFavs.size} favori, ${result.size} özel kaynak" +
+                if (newDeleted.isNotEmpty()) ", ${newDeleted.size} silinmiş gazete" else ""
         } else {
             "Birleştirildi: $added yeni kaynak, ${(newFavs - oldFavs).size} yeni favori" +
                 if (skipped > 0) " ($skipped kaynak zaten vardı)" else ""

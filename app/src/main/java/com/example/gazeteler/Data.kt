@@ -167,6 +167,25 @@ class Store(ctx: Context) {
         sp.edit().putString("theme_mode", mode.name).apply()
     }
 
+    fun startTab(): Int = sp.getInt("start_tab", 0)
+
+    fun saveStartTab(i: Int) {
+        sp.edit().putInt("start_tab", i).apply()
+    }
+
+    fun startWithFavs(): Boolean = sp.getBoolean("start_favs", false)
+
+    fun saveStartWithFavs(b: Boolean) {
+        sp.edit().putBoolean("start_favs", b).apply()
+    }
+
+    /** Kullanıcının tamamen sildiği varsayılan gazetelerin ID'leri. */
+    fun deletedIds(): Set<String> = sp.getStringSet("deleted", emptySet())!!.toSet()
+
+    fun saveDeletedIds(s: Set<String>) {
+        sp.edit().putStringSet("deleted", s).apply()
+    }
+
     fun custom(): List<Source> {
         val arr = JSONArray(sp.getString("custom", "[]"))
         return (0 until arr.length()).map {

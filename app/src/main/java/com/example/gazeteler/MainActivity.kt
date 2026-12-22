@@ -5,6 +5,10 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Switch
 import android.os.Bundle
 import android.view.ContextThemeWrapper
 import android.view.ViewGroup
@@ -232,6 +236,8 @@ private val OledDarkScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF1D2226)
 )
 
+// NOT: html'in arka planı sayfa zemini (canvas) olarak çizilir ve WebView'de filtreden etkilenmez.
+// Bu yüzden zemin doğrudan SİYAH verilir; kutuların kendi beyaz arka planları filtreyle siyaha döner.
 // Okuyucu koyu modu: tüm siteler için TEK yöntem (renk eviriği). Siteler WebView içinde
 // her zaman "açık tema" olarak çizilir; koyu mod yalnızca bu filtreyle uygulanır.
 // Resim/video/iframe ve CSS arka plan resimleri tekrar evrilerek orijinal renklerine döner.
@@ -239,7 +245,7 @@ private const val DARK_ON_JS = """
 (function () {
   try {
     var ID = 'gazeteler-dark-css';
-    var css = 'html{filter:invert(1) hue-rotate(180deg)!important;background-color:#fff!important;}' +
+    var css = 'html{filter:invert(1) hue-rotate(180deg)!important;background-color:#000!important;}' +
       'img,picture,video,canvas,iframe,embed,object,[data-gz-bg="1"]{filter:invert(1) hue-rotate(180deg)!important;}';
     function ensureStyle() {
       var el = document.getElementById(ID);
@@ -345,8 +351,13 @@ fun App(
     onThemeModeChange: (ThemeMode) -> Unit,
     vm: MainVm = viewModel()
 ) {
-    var filter by remember { mutableStateOf(Filter.ALL) }
-    var tab by remember { mutableIntStateOf(0) }
+    // Açılışta: "Favoriler ile başla" açık ve favori varsa Favoriler, sayfa da ayarlardaki başlangıç sekmesi
+    var filter by remember {
+        mutableStateOf(if (vm.startWithFavs && vm.all.any { it.id in vm.favs }) Filter.FAV else Filter.ALL)
+    }
+    var tab by remember { mutableIntStateOf(vm.startTab) }
+    var showSettings by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<Source?>(null) }
     var page by remember { mutableStateOf<Page?>(null) }
     var showAdd by remember { mutableStateOf(false) }
     var showTheme by remember { mutableStateOf(false) }
@@ -377,6 +388,10 @@ fun App(
     val p = page
     if (p != null) {
         Reader(page = p, isDarkTheme = isDarkTheme) { page = null }
+        return
+    }
+    if (showSettings) {
+        SettingsScreen(vm = vm) { showSettings = false }
         return
     }
 
@@ -418,6 +433,16 @@ fun App(
                 }
                 Spacer(Modifier.weight(1f))
                 HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
+                NavigationDrawerItem(
+                    label = { Text("Ayarlar") },
+                    icon = { Icon(Icons.Outlined.Settings, null) },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawer.close() }
+                        showSettings = true
+                    },
+                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                )
                 NavigationDrawerItem(
                     label = { Text("Tema: ${themeMode.label}") },
                     icon = { Icon(Icons.Outlined.Palette, null) },
@@ -520,7 +545,7 @@ fun App(
                                 fav = s.id in vm.favs,
                                 onOpen = { page = Page(s.name, s.webUrl) },
                                 onFav = { vm.toggleFav(s.id) },
-                                onDelete = { vm.removeCustom(s.id) }
+                                onDelete = { deleteTarget = s }
                             )
                             HorizontalDivider()
                         }
@@ -578,6 +603,22 @@ fun App(
                 say(vm.applyBackup(bk, true))
                 pendingImport = null
             }
+        )
+    }
+
+    deleteTarget?.let { t ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Gazeteyi sil") },
+            text = { Text("\"${t.name}\" listeden tamamen silinsin mi? Favorilerden de kaldırılır.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.deleteSource(t)
+                    deleteTarget = null
+                    say("${t.name} silindi")
+                }) { Text("Sil", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Vazgeç") } }
         )
     }
 
@@ -701,30 +742,130 @@ fun HeadlineRow(h: Headline, onClick: () -> Unit) {
     HorizontalDivider()
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SourceRow(s: Source, fav: Boolean, onOpen: () -> Unit, onFav: () -> Unit, onDelete: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpen)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Avatar(name = s.name, sourceId = s.id, webUrl = s.webUrl)
-        Spacer(Modifier.width(16.dp))
-        Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        if (s.custom) {
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Filled.Delete, "Sil", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .combinedClickable(onClick = onOpen, onLongClick = { menu = true })
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Avatar(name = s.name, sourceId = s.id, webUrl = s.webUrl)
+            Spacer(Modifier.width(16.dp))
+            Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            if (s.custom) {
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Filled.Delete, "Sil", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            IconButton(onClick = onFav) {
+                Icon(
+                    if (fav) Icons.Filled.Star else Icons.Filled.StarBorder,
+                    "Favori",
+                    tint = if (fav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
-        IconButton(onClick = onFav) {
-            Icon(
-                if (fav) Icons.Filled.Star else Icons.Filled.StarBorder,
-                "Favori",
-                tint = if (fav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("Sil") },
+                leadingIcon = { Icon(Icons.Filled.Delete, null) },
+                onClick = {
+                    menu = false
+                    onDelete()
+                }
             )
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(vm: MainVm, onBack: () -> Unit) {
+    var showStart by remember { mutableStateOf(false) }
+    val pages = listOf("Son Dakika", "Gazeteler")
+    BackHandler(onBack = onBack)
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Ayarlar") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Geri") }
+                }
+            )
+        }
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxWidth()) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { showStart = true }
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
+            ) {
+                Text("Başlangıç sayfası", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    pages.getOrElse(vm.startTab) { pages[0] },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { vm.setStartWithFavs(!vm.startWithFavs) }
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Favoriler ile başla", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Eğer favori listen varsa favoriler ile başla",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(16.dp))
+                Switch(checked = vm.startWithFavs, onCheckedChange = { vm.setStartWithFavs(it) })
+            }
+        }
+    }
+    if (showStart) {
+        AlertDialog(
+            onDismissRequest = { showStart = false },
+            title = { Text("Başlangıç sayfası") },
+            text = {
+                Column {
+                    pages.forEachIndexed { i, label ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    vm.setStartTab(i)
+                                    showStart = false
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = vm.startTab == i,
+                                onClick = {
+                                    vm.setStartTab(i)
+                                    showStart = false
+                                }
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showStart = false }) { Text("Kapat") } }
+        )
     }
 }
 
