@@ -23,6 +23,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -107,7 +108,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -745,12 +748,22 @@ fun HeadlineRow(h: Headline, onClick: () -> Unit) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SourceRow(s: Source, fav: Boolean, onOpen: () -> Unit, onFav: () -> Unit, onDelete: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
-    Box {
+    val dangerColor = Color(0xFFFF5252)
+
+    Box(Modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .combinedClickable(onClick = onOpen, onLongClick = { menu = true })
+                .background(if (menu) dangerColor.copy(alpha = 0.14f) else Color.Transparent)
+                .combinedClickable(
+                    onClick = onOpen,
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menu = true
+                    }
+                )
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -770,12 +783,42 @@ fun SourceRow(s: Source, fav: Boolean, onOpen: () -> Unit, onFav: () -> Unit, on
                 )
             }
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        DropdownMenu(
+            expanded = menu,
+            onDismissRequest = { menu = false },
+            containerColor = Color(0xFF2B1113),
+            border = BorderStroke(1.dp, dangerColor.copy(alpha = 0.65f)),
+            shape = RoundedCornerShape(14.dp)
+        ) {
             DropdownMenuItem(
-                text = { Text("Sil") },
-                leadingIcon = { Icon(Icons.Filled.Delete, null) },
+                text = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(dangerColor.copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = null,
+                                tint = dangerColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            "Sil",
+                            color = dangerColor,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                },
                 onClick = {
                     menu = false
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onDelete()
                 }
             )
