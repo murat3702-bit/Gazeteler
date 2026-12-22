@@ -82,6 +82,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -228,12 +229,46 @@ private val OledDarkScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF1D2226)
 )
 
+private val NATIVE_DARK_HOSTS = listOf(
+    "bloomberght.com"
+)
+
+private val INVERT_DARK_HOSTS = listOf(
+    "aksam.com.tr"
+)
+
 private fun applyReaderDarkCss(webView: WebView, enabled: Boolean) {
     val currentUrl = webView.url.orEmpty()
     val host = runCatching { Uri.parse(currentUrl).host?.lowercase(Locale.ROOT).orEmpty() }.getOrDefault("")
-    val isDarkNativeSite = host.contains("bloomberght.com")
+    val isNativeDark = NATIVE_DARK_HOSTS.any { host.contains(it) }
+    val isInvertSite = INVERT_DARK_HOSTS.any { host.contains(it) }
 
-    val js = if (enabled && !isDarkNativeSite) {
+    val js = if (!enabled || isNativeDark) {
+        """
+        (function() {
+          const el = document.getElementById('gazeteler-oled-css');
+          if (el) el.remove();
+        })();
+        """.trimIndent()
+    } else if (isInvertSite) {
+        """
+        (function() {
+          const id = 'gazeteler-oled-css';
+          let el = document.getElementById(id);
+          if (!el) {
+            el = document.createElement('style');
+            el.id = id;
+            (document.head || document.documentElement).appendChild(el);
+          }
+          el.textContent = `
+            html { filter: invert(0.92) hue-rotate(180deg) !important; background: #000 !important; color-scheme: dark !important; }
+            img, video, picture, canvas, svg, [style*="background-image"] {
+              filter: invert(1) hue-rotate(180deg) !important;
+            }
+          `;
+        })();
+        """.trimIndent()
+    } else {
         """
         (function() {
           const id = 'gazeteler-oled-css';
@@ -270,16 +305,9 @@ private fun applyReaderDarkCss(webView: WebView, enabled: Boolean) {
           `;
         })();
         """.trimIndent()
-    } else {
-        """
-        (function() {
-          const el = document.getElementById('gazeteler-oled-css');
-          if (el) el.remove();
-        })();
-        """.trimIndent()
     }
     webView.evaluateJavascript(js, null)
-    if (!enabled || isDarkNativeSite) {
+    if (!enabled || isNativeDark) {
         webView.post { webView.invalidate() }
     }
 }
@@ -653,7 +681,8 @@ fun ImportDialog(
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
-                    "Birleştir: mevcut verilerin korunur, aynı ID veya adresli kaynaklar tekrar eklenmez.\n" +
+                    "Birleştir: mevcut verilerin korunur, aynı ID veya adresli kaynaklar tekrar eklenmez.
+" +
                         "Üzerine yaz: mevcut favoriler ve özel kaynaklar silinir, yedektekiler yüklenir.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -813,6 +842,10 @@ fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
     val currentForceDark by rememberUpdatedState(forceDarkSite)
     var lastUrl by remember(page.url) { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(page.url) {
+        lastUrl = null
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             holder[0]?.let { w ->
@@ -865,7 +898,9 @@ fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
                             super.onPageFinished(view, url)
                             if (url != null && url != lastUrl) {
                                 lastUrl = url
-                                view.post { view.scrollTo(0, 0) }
+                                view.post { resetReaderScrollToTop(view) }
+                                view.postDelayed({ resetReaderScrollToTop(view) }, 150)
+                                view.postDelayed({ resetReaderScrollToTop(view) }, 500)
                             }
                             applyReaderDarkCss(view, currentForceDark)
                         }
