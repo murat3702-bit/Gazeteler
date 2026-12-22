@@ -681,8 +681,7 @@ fun ImportDialog(
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
-                    "Birleştir: mevcut verilerin korunur, aynı ID veya adresli kaynaklar tekrar eklenmez.
-" +
+                    "Birleştir: mevcut verilerin korunur, aynı ID veya adresli kaynaklar tekrar eklenmez.\n" +
                         "Üzerine yaz: mevcut favoriler ve özel kaynaklar silinir, yedektekiler yüklenir.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -898,9 +897,9 @@ fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
                             super.onPageFinished(view, url)
                             if (url != null && url != lastUrl) {
                                 lastUrl = url
-                                view.post { resetReaderScrollToTop(view) }
-                                view.postDelayed({ resetReaderScrollToTop(view) }, 150)
-                                view.postDelayed({ resetReaderScrollToTop(view) }, 500)
+                                view.post { view.scrollTo(0, 0) }
+                                view.postDelayed({ view.scrollTo(0, 0) }, 150)
+                                view.postDelayed({ view.scrollTo(0, 0) }, 500)
                             }
                             applyReaderDarkCss(view, currentForceDark)
                         }
