@@ -23,7 +23,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -749,79 +748,58 @@ fun HeadlineRow(h: Headline, onClick: () -> Unit) {
 @Composable
 fun SourceRow(s: Source, fav: Boolean, onOpen: () -> Unit, onFav: () -> Unit, onDelete: () -> Unit) {
     val haptics = LocalHapticFeedback.current
-    var menu by remember { mutableStateOf(false) }
-    val dangerColor = Color(0xFFFF5252)
+    var deleteMode by remember(s.id) { mutableStateOf(false) }
+    val starTint = if (fav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
 
-    Box(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(if (menu) dangerColor.copy(alpha = 0.14f) else Color.Transparent)
-                .combinedClickable(
-                    onClick = onOpen,
-                    onLongClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        menu = true
-                    }
-                )
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Avatar(name = s.name, sourceId = s.id, webUrl = s.webUrl)
-            Spacer(Modifier.width(16.dp))
-            Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            if (s.custom) {
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Filled.Delete, "Sil", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    LaunchedEffect(deleteMode) {
+        if (deleteMode) {
+            kotlinx.coroutines.delay(3500)
+            deleteMode = false
+        }
+    }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(
+                if (deleteMode) MaterialTheme.colorScheme.surfaceContainerHigh
+                else Color.Transparent
+            )
+            .combinedClickable(
+                onClick = {
+                    if (deleteMode) deleteMode = false else onOpen()
+                },
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    deleteMode = !deleteMode
                 }
+            )
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Avatar(name = s.name, sourceId = s.id, webUrl = s.webUrl)
+        Spacer(Modifier.width(16.dp))
+        Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        if (deleteMode) {
+            IconButton(onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                deleteMode = false
+                onDelete()
+            }) {
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = "Sil",
+                    tint = starTint
+                )
             }
+        } else {
             IconButton(onClick = onFav) {
                 Icon(
                     if (fav) Icons.Filled.Star else Icons.Filled.StarBorder,
-                    "Favori",
-                    tint = if (fav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    contentDescription = "Favori",
+                    tint = starTint
                 )
             }
-        }
-        DropdownMenu(
-            expanded = menu,
-            onDismissRequest = { menu = false },
-            containerColor = Color(0xFF2B1113),
-            border = BorderStroke(1.dp, dangerColor.copy(alpha = 0.65f)),
-            shape = RoundedCornerShape(14.dp)
-        ) {
-            DropdownMenuItem(
-                text = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier
-                                .size(30.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(dangerColor.copy(alpha = 0.22f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Filled.Delete,
-                                contentDescription = null,
-                                tint = dangerColor,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            "Sil",
-                            color = dangerColor,
-                            fontWeight = FontWeight.SemiBold,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                    }
-                },
-                onClick = {
-                    menu = false
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onDelete()
-                }
-            )
         }
     }
 }
