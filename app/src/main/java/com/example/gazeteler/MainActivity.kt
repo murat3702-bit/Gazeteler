@@ -816,7 +816,7 @@ fun SettingsScreen(vm: MainVm, onBack: () -> Unit) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable { vm.setStartWithFavs(!vm.startWithFavs) }
+                    .clickable { vm.updateStartWithFavs(!vm.startWithFavs) }
                     .padding(horizontal = 24.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -829,7 +829,7 @@ fun SettingsScreen(vm: MainVm, onBack: () -> Unit) {
                     )
                 }
                 Spacer(Modifier.width(16.dp))
-                Switch(checked = vm.startWithFavs, onCheckedChange = { vm.setStartWithFavs(it) })
+                Switch(checked = vm.startWithFavs, onCheckedChange = { vm.updateStartWithFavs(it) })
             }
         }
     }
@@ -844,7 +844,7 @@ fun SettingsScreen(vm: MainVm, onBack: () -> Unit) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    vm.setStartTab(i)
+                                    vm.updateStartTab(i)
                                     showStart = false
                                 }
                                 .padding(vertical = 8.dp),
@@ -853,7 +853,7 @@ fun SettingsScreen(vm: MainVm, onBack: () -> Unit) {
                             RadioButton(
                                 selected = vm.startTab == i,
                                 onClick = {
-                                    vm.setStartTab(i)
+                                    vm.updateStartTab(i)
                                     showStart = false
                                 }
                             )
