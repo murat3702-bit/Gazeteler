@@ -4,9 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.view.ContextThemeWrapper
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
+import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -229,87 +232,67 @@ private val OledDarkScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF1D2226)
 )
 
-private val NATIVE_DARK_HOSTS = listOf(
-    "bloomberght.com"
-)
+// Okuyucu koyu modu: tüm siteler için TEK yöntem (renk eviriği). Siteler WebView içinde
+// her zaman "açık tema" olarak çizilir; koyu mod yalnızca bu filtreyle uygulanır.
+// Resim/video/iframe ve CSS arka plan resimleri tekrar evrilerek orijinal renklerine döner.
+private const val DARK_ON_JS = """
+(function () {
+  try {
+    var ID = 'gazeteler-dark-css';
+    var css = 'html{filter:invert(1) hue-rotate(180deg)!important;background-color:#fff!important;}' +
+      'img,picture,video,canvas,iframe,embed,object,[data-gz-bg="1"]{filter:invert(1) hue-rotate(180deg)!important;}';
+    function ensureStyle() {
+      var el = document.getElementById(ID);
+      if (!el) {
+        el = document.createElement('style');
+        el.id = ID;
+        (document.head || document.documentElement).appendChild(el);
+      }
+      if (el.textContent !== css) el.textContent = css;
+    }
+    var SEL = '[style*="background"],[class*="img" i],[class*="image" i],[class*="photo" i],' +
+      '[class*="cover" i],[class*="thumb" i],[class*="hero" i],[class*="slide" i],' +
+      '[class*="video" i],[class*="banner" i]';
+    function mark() {
+      var list = document.querySelectorAll(SEL);
+      var n = Math.min(list.length, 800);
+      for (var i = 0; i < n; i++) {
+        var el = list[i];
+        if (el.hasAttribute('data-gz-bg') || el.hasAttribute('data-gz-c')) continue;
+        var bg = getComputedStyle(el).backgroundImage;
+        if (bg && bg.indexOf('url(') !== -1) el.setAttribute('data-gz-bg', '1');
+        else el.setAttribute('data-gz-c', '1');
+      }
+    }
+    ensureStyle();
+    mark();
+    if (window.__gzDarkObs) { try { window.__gzDarkObs.disconnect(); } catch (e) {} }
+    var timer = null;
+    var obs = new MutationObserver(function () {
+      if (timer) return;
+      timer = setTimeout(function () { timer = null; ensureStyle(); mark(); }, 300);
+    });
+    obs.observe(document.documentElement, { childList: true, subtree: true });
+    window.__gzDarkObs = obs;
+    setTimeout(function () { try { obs.disconnect(); } catch (e) {} }, 15000);
+  } catch (e) {}
+})();
+"""
 
-private val INVERT_DARK_HOSTS = listOf(
-    "aksam.com.tr"
-)
+private const val DARK_OFF_JS = """
+(function () {
+  try {
+    var el = document.getElementById('gazeteler-dark-css');
+    if (el) el.remove();
+    if (window.__gzDarkObs) { try { window.__gzDarkObs.disconnect(); } catch (e) {} }
+    var m = document.querySelectorAll('[data-gz-bg]');
+    for (var i = 0; i < m.length; i++) m[i].removeAttribute('data-gz-bg');
+  } catch (e) {}
+})();
+"""
 
 private fun applyReaderDarkCss(webView: WebView, enabled: Boolean) {
-    val currentUrl = webView.url.orEmpty()
-    val host = runCatching { Uri.parse(currentUrl).host?.lowercase(Locale.ROOT).orEmpty() }.getOrDefault("")
-    val isNativeDark = NATIVE_DARK_HOSTS.any { host.contains(it) }
-    val isInvertSite = INVERT_DARK_HOSTS.any { host.contains(it) }
-
-    val js = if (!enabled || isNativeDark) {
-        """
-        (function() {
-          const el = document.getElementById('gazeteler-oled-css');
-          if (el) el.remove();
-        })();
-        """.trimIndent()
-    } else if (isInvertSite) {
-        """
-        (function() {
-          const id = 'gazeteler-oled-css';
-          let el = document.getElementById(id);
-          if (!el) {
-            el = document.createElement('style');
-            el.id = id;
-            (document.head || document.documentElement).appendChild(el);
-          }
-          el.textContent = `
-            html { filter: invert(0.92) hue-rotate(180deg) !important; background: #000 !important; color-scheme: dark !important; }
-            img, video, picture, canvas, svg, [style*="background-image"] {
-              filter: invert(1) hue-rotate(180deg) !important;
-            }
-          `;
-        })();
-        """.trimIndent()
-    } else {
-        """
-        (function() {
-          const id = 'gazeteler-oled-css';
-          let el = document.getElementById(id);
-          if (!el) {
-            el = document.createElement('style');
-            el.id = id;
-            (document.head || document.documentElement).appendChild(el);
-          }
-          el.textContent = `
-            :root { color-scheme: dark !important; }
-            html, body {
-              background-color: #0b0d0f !important;
-              color: #e6eaee !important;
-            }
-            main, article, section, header, footer, nav, aside,
-            [class*="card"], [class*="news"], [class*="headline"], [class*="list"], [class*="bar"] {
-              background-color: #0b0d0f !important;
-              color: #e6eaee !important;
-              border-color: #22282e !important;
-            }
-            a, h1, h2, h3, h4, p, span, li {
-              color: inherit !important;
-            }
-            input, textarea, select, button {
-              background-color: #15191d !important;
-              color: #f0f3f5 !important;
-              border-color: #2c333a !important;
-            }
-            img, video, picture, canvas, svg {
-              filter: none !important;
-              opacity: 1 !important;
-            }
-          `;
-        })();
-        """.trimIndent()
-    }
-    webView.evaluateJavascript(js, null)
-    if (!enabled || isNativeDark) {
-        webView.post { webView.invalidate() }
-    }
+    webView.evaluateJavascript(if (enabled) DARK_ON_JS else DARK_OFF_JS, null)
 }
 
 class MainActivity : ComponentActivity() {
@@ -832,6 +815,7 @@ fun AddDialog(onDismiss: () -> Unit, onAdd: (String, String, String, Cat) -> Uni
     )
 }
 
+@Suppress("DEPRECATION")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
@@ -843,6 +827,11 @@ fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
 
     LaunchedEffect(page.url) {
         lastUrl = null
+    }
+
+    // Düğmeye basılınca ya da tema değişince koyu modu sayfaya uygula / kaldır
+    LaunchedEffect(forceDarkSite) {
+        holder[0]?.let { applyReaderDarkCss(it, forceDarkSite) }
     }
 
     DisposableEffect(Unit) {
@@ -869,7 +858,6 @@ fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
                 actions = {
                     IconButton(onClick = {
                         forceDarkSite = !forceDarkSite
-                        holder[0]?.let { applyReaderDarkCss(it, forceDarkSite) }
                     }) {
                         Icon(
                             Icons.Outlined.Contrast,
@@ -888,10 +876,20 @@ fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
         AndroidView(
             modifier = Modifier.padding(pad).fillMaxSize(),
             factory = { c ->
-                WebView(c).apply {
+                // Açık temalı bağlam: WebView, uygulamanın/cihazın karanlık temasını görüp
+                // sitelere "prefers-color-scheme: dark" bildirmesin. Koyu modu biz uyguluyoruz.
+                WebView(ContextThemeWrapper(c, android.R.style.Theme_DeviceDefault_Light_NoActionBar)).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    setBackgroundColor(if (isDarkTheme) Color.Black.toArgb() else Color.White.toArgb())
+                    // WebView'in kendi otomatik karartmasını kapat (bizim filtreyle çakışıyordu)
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        settings.isAlgorithmicDarkeningAllowed = false
+                    } else if (Build.VERSION.SDK_INT >= 29) {
+                        settings.forceDark = WebSettings.FORCE_DARK_OFF
+                    }
+                    // Arka plan, sayfanın gerçek görünümüne göre: evirik koyu modda siyah, aksi halde beyaz
+                    setBackgroundColor(if (currentForceDark) Color.Black.toArgb() else Color.White.toArgb())
+                    var earlyFor: String? = null
                     webViewClient = object : AdBlockWebViewClient() {
                         override fun onPageFinished(view: WebView, url: String?) {
                             super.onPageFinished(view, url)
@@ -906,8 +904,14 @@ fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
                     }
                     webChromeClient = object : WebChromeClient() {
                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                            if (newProgress == 100 && view != null) {
-                                applyReaderDarkCss(view, currentForceDark)
+                            if (view != null) {
+                                // Sayfa çizilirken (yanıp sönmeyi önlemek için) bir kez, bitince tekrar uygula
+                                if (newProgress in 30..99 && view.url != earlyFor) {
+                                    earlyFor = view.url
+                                    applyReaderDarkCss(view, currentForceDark)
+                                } else if (newProgress == 100) {
+                                    applyReaderDarkCss(view, currentForceDark)
+                                }
                             }
                         }
                     }
@@ -916,8 +920,7 @@ fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
                 }
             },
             update = { w ->
-                w.setBackgroundColor(if (isDarkTheme) Color.Black.toArgb() else Color.White.toArgb())
-                applyReaderDarkCss(w, forceDarkSite)
+                w.setBackgroundColor(if (forceDarkSite) Color.Black.toArgb() else Color.White.toArgb())
             }
         )
     }
