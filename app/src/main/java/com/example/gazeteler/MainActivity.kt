@@ -82,7 +82,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -257,14 +256,6 @@ private fun applyReaderDarkCss(webView: WebView, enabled: Boolean) {
         """.trimIndent()
     }
     webView.evaluateJavascript(js, null)
-}
-
-private fun resetReaderScrollToTop(webView: WebView) {
-    webView.scrollTo(0, 0)
-    webView.evaluateJavascript(
-        "window.scrollTo(0,0);document.documentElement.scrollTop=0;document.body.scrollTop=0;",
-        null
-    )
 }
 
 class MainActivity : ComponentActivity() {
@@ -636,8 +627,7 @@ fun ImportDialog(
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
-                    "Birleştir: mevcut verilerin korunur, aynı ID veya adresli kaynaklar tekrar eklenmez.
-" +
+                    "Birleştir: mevcut verilerin korunur, aynı ID veya adresli kaynaklar tekrar eklenmez.\n" +
                         "Üzerine yaz: mevcut favoriler ve özel kaynaklar silinir, yedektekiler yüklenir.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -797,10 +787,6 @@ fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
     val currentForceDark by rememberUpdatedState(forceDarkSite)
     var lastUrl by remember(page.url) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(page.url) {
-        lastUrl = null
-    }
-
     DisposableEffect(Unit) {
         onDispose {
             holder[0]?.let { w ->
@@ -853,9 +839,7 @@ fun Reader(page: Page, isDarkTheme: Boolean, onBack: () -> Unit) {
                             super.onPageFinished(view, url)
                             if (url != null && url != lastUrl) {
                                 lastUrl = url
-                                view.post { resetReaderScrollToTop(view) }
-                                view.postDelayed({ resetReaderScrollToTop(view) }, 150)
-                                view.postDelayed({ resetReaderScrollToTop(view) }, 500)
+                                view.post { view.scrollTo(0, 0) }
                             }
                             applyReaderDarkCss(view, currentForceDark)
                         }
