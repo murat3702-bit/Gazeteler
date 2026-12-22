@@ -229,7 +229,11 @@ private val OledDarkScheme = darkColorScheme(
 )
 
 private fun applyReaderDarkCss(webView: WebView, enabled: Boolean) {
-    val js = if (enabled) {
+    val currentUrl = webView.url.orEmpty()
+    val host = runCatching { Uri.parse(currentUrl).host?.lowercase(Locale.ROOT).orEmpty() }.getOrDefault("")
+    val isDarkNativeSite = host.contains("bloomberght.com")
+
+    val js = if (enabled && !isDarkNativeSite) {
         """
         (function() {
           const id = 'gazeteler-oled-css';
@@ -240,9 +244,28 @@ private fun applyReaderDarkCss(webView: WebView, enabled: Boolean) {
             (document.head || document.documentElement).appendChild(el);
           }
           el.textContent = `
-            html { filter: invert(0.92) hue-rotate(180deg) !important; background: #000 !important; color-scheme: dark !important; }
-            img, video, picture, canvas, svg, [style*="background-image"] {
-              filter: invert(1) hue-rotate(180deg) !important;
+            :root { color-scheme: dark !important; }
+            html, body {
+              background-color: #0b0d0f !important;
+              color: #e6eaee !important;
+            }
+            main, article, section, header, footer, nav, aside,
+            [class*="card"], [class*="news"], [class*="headline"], [class*="list"], [class*="bar"] {
+              background-color: #0b0d0f !important;
+              color: #e6eaee !important;
+              border-color: #22282e !important;
+            }
+            a, h1, h2, h3, h4, p, span, li {
+              color: inherit !important;
+            }
+            input, textarea, select, button {
+              background-color: #15191d !important;
+              color: #f0f3f5 !important;
+              border-color: #2c333a !important;
+            }
+            img, video, picture, canvas, svg {
+              filter: none !important;
+              opacity: 1 !important;
             }
           `;
         })();
@@ -256,6 +279,9 @@ private fun applyReaderDarkCss(webView: WebView, enabled: Boolean) {
         """.trimIndent()
     }
     webView.evaluateJavascript(js, null)
+    if (!enabled || isDarkNativeSite) {
+        webView.post { webView.invalidate() }
+    }
 }
 
 class MainActivity : ComponentActivity() {
